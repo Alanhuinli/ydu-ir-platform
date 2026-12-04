@@ -106,6 +106,24 @@ export async function POST(req: Request) {
     const contentSanitized = sanitizeKnowledgeText(rawContent, store.pdpaPolicy);
     let totalMasked = titleSanitized.piiMaskedCount + contentSanitized.piiMaskedCount;
 
+    // Prevent duplicate knowledge document creation
+    const normTitle = titleSanitized.cleanText.trim().toLowerCase();
+    const normContent = contentSanitized.cleanText.trim();
+    const duplicateDoc = (store.knowledgeDocs || []).find(
+      (d) =>
+        (d.collegeScope || null) === (collegeScope || null) &&
+        ((d.title.trim().toLowerCase() === normTitle && d.academicYear === academicYear) ||
+          d.content.trim() === normContent)
+    );
+    if (duplicateDoc) {
+      return NextResponse.json(
+        {
+          error: `已攔截重複建檔：知識庫內已存在相同標題或內容的文件「${duplicateDoc.title}」，不會重複載入。`,
+        },
+        { status: 409 }
+      );
+    }
+
     let structuredRows: Record<string, string | number>[] | undefined;
     if (Array.isArray(body.structuredRows) && body.structuredRows.length > 0) {
       const sanitizedTable = sanitizeDatasetWithPDPA(body.structuredRows.slice(0, 500), store.pdpaPolicy);

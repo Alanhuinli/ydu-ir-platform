@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { del, put } from '@vercel/blob';
 import { NextResponse } from 'next/server';
 import { getActiveSessionContext } from '@/lib/authServer';
@@ -75,8 +76,87 @@ export async function POST(req: Request) {
     const store = ctx.store;
     const result = sanitizeDatasetWithPDPA(taggedRows, store.pdpaPolicy);
 
+    // --- Strict Duplicate Import Guard (防止重複載入既有資料集或教育部／QlikView已存在數據) ---
+    const rowSignature = (rows: Record<string, string | number>[]) =>
+      crypto
+        .createHash('sha256')
+        .update(
+          JSON.stringify(
+            rows.slice(0, 12).map((r) =>
+              Object.keys(r)
+                .sort()
+                .map((k) => `${k}:${String(r[k] ?? '').trim()}`)
+                .join('|')
+            )
+          )
+        )
+        .digest('hex');
+
+    const incomingSig = rowSignature(result.sanitizedRows);
+    const normalizedName = name.trim().toLowerCase();
+
+    const duplicateDataset = store.ingestedDatasets.find((existing) => {
+      if (existing.academicYear !== academicYear || existing.semester !== semester) return false;
+      if (
+        existing.category === category &&
+        existing.name.trim().toLowerCase() === normalizedName &&
+        existing.rowCount === result.sanitizedRows.length
+      ) {
+        return true;
+      }
+      if (
+        existing.rowCount === result.sanitizedRows.length &&
+        existing.previewRows.length > 0 &&
+        rowSignature(existing.previewRows) === incomingSig
+      ) {
+        return true;
+      }
+      return false;
+    });
+
+    if (duplicateDataset) {
+      return NextResponse.json(
+        {
+          error: `已攔截重複載入：系統內已存在相同期別與內容之資料集「${duplicateDataset.name}」（${academicYear}學年・${semesterText}），無須重複匯入。`,
+        },
+        { status: 409 }
+      );
+    }
+
     const datasetId = `ds-${Date.now()}`;
     const blobPartitionPath = `datasets/${academicYear}/${semester}/${datasetId}.json`;
+
+    // Directly drive Power BI live tables from sanitized real CSV rows
+    const extracted = extractDashboardRecordsFromCsv({
+      category,
+      sanitizedRows: result.sanitizedRows,
+      academicYear,
+      semester,
+      datasetId,
+    });
+
+    // Block if every extracted dashboard record already exists with identical core metrics in IR
+    if (
+      extracted.departments.length > 0 &&
+      extracted.departments.every((inc) =>
+        store.departmentSnapshots.some(
+          (ex) =>
+            ex.academicYear === academicYear &&
+            ex.semester === semester &&
+            ex.name === inc.name &&
+            ex.enrolled === inc.enrolled &&
+            ex.international === inc.international &&
+            ex.registrationRate === inc.registrationRate
+        )
+      )
+    ) {
+      return NextResponse.json(
+        {
+          error: `已攔截重複載入：${academicYear}學年度（${semesterText}）此批系所核心統計數值已存在於平台內（如教育部公開平臺已導入資料），自動略過不重複載入。`,
+        },
+        { status: 409 }
+      );
+    }
 
     // Archive full de-identified rows into a structured academicYear/semester Private Blob partition
     if (process.env.BLOB_READ_WRITE_TOKEN) {
@@ -87,15 +167,6 @@ export async function POST(req: Request) {
         contentType: 'application/json',
       });
     }
-
-    // Directly drive Power BI live tables from sanitized real CSV rows
-    const extracted = extractDashboardRecordsFromCsv({
-      category,
-      sanitizedRows: result.sanitizedRows,
-      academicYear,
-      semester,
-      datasetId,
-    });
 
     if (extracted.departments.length > 0) {
       const incomingNames = new Set(extracted.departments.map((d) => d.name));
