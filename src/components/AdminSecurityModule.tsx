@@ -310,23 +310,23 @@ export const AdminSecurityModule: React.FC<AdminSecurityModuleProps> = ({
                 />
               </div>
               <div>
-                <label className="block font-bold text-slate-700 mb-1">姓名／顯示名稱</label>
+                <label className="block font-bold text-slate-700 mb-1">單位／角色顯示名稱</label>
                 <input
                   type="text"
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
-                  placeholder="例如：張國強 院長"
+                  placeholder="例如：科技創新學院（院級帳號）"
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                   required
                 />
               </div>
               <div>
-                <label className="block font-bold text-slate-700 mb-1">單位職稱</label>
+                <label className="block font-bold text-slate-700 mb-1">所屬單位</label>
                 <input
                   type="text"
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="例如：科技創新學院 院長"
+                  placeholder="例如：科技創新學院"
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                 />
               </div>

@@ -11,7 +11,7 @@ const DEMO_ACCOUNTS = [
   {
     username: 'admin',
     password: 'YduAdmin#2026',
-    label: '系統最高管理員 (IR 主任)',
+    label: '系統最高管理員 (校務研究處)',
     badge: 'SUPER_ADMIN',
     scope: '全校資料＋資料匯入＋AI 診斷＋後台權限／資安稽核',
     color: 'border-rose-300 bg-rose-50/70 hover:bg-rose-50',
@@ -27,7 +27,7 @@ const DEMO_ACCOUNTS = [
   {
     username: 'dean_leisure',
     password: 'YduDean#2026',
-    label: '休閒創意學院 院長',
+    label: '休閒創意學院（院級帳號）',
     badge: 'DEAN_CHAIR (院級 RLS)',
     scope: '僅限檢視「休閒創意學院」4 系所資料與預警（跨院阻隔）',
     color: 'border-blue-300 bg-blue-50/70 hover:bg-blue-50',
