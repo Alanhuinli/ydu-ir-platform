@@ -128,10 +128,44 @@ export interface EarlyWarningStudent {
   recommendedAction: string;
 }
 
+export type DatasetCategory =
+  | '各系所校務核心統計'
+  | '休退學原因結構'
+  | '境內外生源分布'
+  | '學生早期預警明細'
+  | '其他校務資料集';
+
+export interface DepartmentTermRecord extends DepartmentMetric {
+  academicYear: number;
+  semester: SemesterCode;
+  sourceDatasetId: string;
+}
+
+export interface RetentionReasonTermRecord extends RetentionReason {
+  academicYear: number;
+  semester: SemesterCode;
+  sourceDatasetId: string;
+}
+
+export interface StudentOriginTermRecord {
+  academicYear: number;
+  semester: SemesterCode;
+  region: string;
+  count: number;
+  type: '本國生' | '境外生';
+  sourceDatasetId: string;
+}
+
+export interface EarlyWarningTermRecord extends EarlyWarningStudent {
+  academicYear: number;
+  semester: SemesterCode;
+  sourceDatasetId: string;
+}
+
 export interface IngestedDataset {
   id: string;
   name: string;
-  category: '休退學異動' | '招生與註冊' | '學習成效與問卷' | '產學與證照';
+  category: DatasetCategory;
   academicYear: number; // e.g., 114, 115
   semester: SemesterCode; // 'ALL' | '1' | '2'
   unitName?: string; // 提報行政或教學單位
@@ -140,10 +174,35 @@ export interface IngestedDataset {
   uploadedBy: string;
   uploadedAt: string;
   rowCount: number;
+  appliedToDashboardCount: number; // how many rows directly drove Power BI tables
   piiFieldsDetected: string[];
   piiValuesMasked: number;
   kSuppressedCells: number;
   previewRows: Record<string, string | number>[];
+}
+
+export interface SwotAnalysis {
+  strengths: string[];
+  weaknesses: string[];
+  opportunities: string[];
+  threats: string[];
+  towsStrategies: {
+    type: 'SO 成長策略' | 'WO 轉型策略' | 'ST 差異化防禦' | 'WT 風險控管';
+    strategy: string;
+  }[];
+}
+
+export interface PestFactor {
+  factor: string;
+  impact: '正向' | '挑戰' | '中性';
+  detail: string;
+}
+
+export interface PestAnalysis {
+  political: PestFactor[];
+  economic: PestFactor[];
+  social: PestFactor[];
+  technological: PestFactor[];
 }
 
 export interface AiAnalysisReport {
@@ -162,6 +221,8 @@ export interface AiAnalysisReport {
     topAnomalyDept: string;
     topAnomalyZScore: number;
   };
+  swot?: SwotAnalysis;
+  pest?: PestAnalysis;
   actionPlan: { horizon: '短期 (1–3個月)' | '中期 (1學期)' | '長期 (1–2學年)'; owner: string; action: string; kpi: string }[];
   privacyGuarantee: string;
 }

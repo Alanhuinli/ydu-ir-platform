@@ -7,9 +7,11 @@ import { EChartBox } from './EChartBox';
 interface EnrollmentModuleProps {
   departments: DepartmentMetric[];
   studentOrigins: { region: string; count: number; type: string }[];
-  selectedYear: number;
+  selectedYear: number | null;
   selectedDepartment: string;
   onSelectDepartment: (d: string) => void;
+  canIngest: boolean;
+  onGoToIngest: () => void;
 }
 
 export const EnrollmentModule: React.FC<EnrollmentModuleProps> = ({
@@ -18,6 +20,8 @@ export const EnrollmentModule: React.FC<EnrollmentModuleProps> = ({
   selectedYear,
   selectedDepartment,
   onSelectDepartment,
+  canIngest,
+  onGoToIngest,
 }) => {
   const [sortBy, setSortBy] = useState<'enrolled' | 'registrationRate' | 'licensePassRate' | 'employmentRate'>('enrolled');
 
@@ -131,31 +135,61 @@ export const EnrollmentModule: React.FC<EnrollmentModuleProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div className="lg:col-span-5 ir-card p-4">
           <h3 className="text-[15px] font-bold text-slate-900">
-            🌍 {selectedYear} 學年度境內外生源分佈（取代 校務研究分析.qvw）
+            🌍 {selectedYear ? `${selectedYear} 學年度` : ''}境內外生源分佈
           </h3>
           <p className="text-xs text-slate-500 mb-2">
-            深藍為本國生源（苗栗/台中/新竹核心）、青綠為境外學位生源（新南向產學專班）
+            由後台匯入之真實「境內外生源分布」CSV 直接驅動（深藍為本國生、青綠為境外生）
           </p>
-          <EChartBox option={originOption} height={350} />
+          {studentOrigins.length === 0 ? (
+            <div className="h-[350px] flex flex-col items-center justify-center text-center bg-slate-50/70 rounded-xl border border-dashed border-slate-200 p-6 space-y-2.5">
+              <div className="text-xs font-bold text-slate-700">目前此期別尚無已匯入之真實「境內外生源分布」資料</div>
+              {canIngest && (
+                <button
+                  type="button"
+                  onClick={onGoToIngest}
+                  className="px-3.5 py-1.5 rounded-lg bg-[#0F766E] text-white text-xs font-bold cursor-pointer"
+                >
+                  前往匯入生源分布 CSV
+                </button>
+              )}
+            </div>
+          ) : (
+            <EChartBox option={originOption} height={350} />
+          )}
         </div>
 
         <div className="lg:col-span-7 ir-card p-4">
           <h3 className="text-[15px] font-bold text-slate-900">
-            🎓 {selectedYear} 學年度各系所辦學成效對比（點擊長條連動篩選）
+            🎓 {selectedYear ? `${selectedYear} 學年度` : ''}各系所辦學成效對比（點擊長條連動篩選）
           </h3>
           <p className="text-xs text-slate-500 mb-2">
             多維度檢視證照取得率、企業實習留任率與就業升學率；點擊長條或下方表格列可焦點對比單一系所
           </p>
-          <EChartBox
-            option={outcomeOption}
-            height={350}
-            onChartClick={(p) => {
-              const target = departments[p?.dataIndex]?.name;
-              if (target) {
-                onSelectDepartment(selectedDepartment === target ? '全部系所' : target);
-              }
-            }}
-          />
+          {departments.length === 0 ? (
+            <div className="h-[350px] flex flex-col items-center justify-center text-center bg-slate-50/70 rounded-xl border border-dashed border-slate-200 p-6 space-y-2.5">
+              <div className="text-xs font-bold text-slate-700">目前此期別尚無已匯入之真實「各系所校務核心統計」資料</div>
+              {canIngest && (
+                <button
+                  type="button"
+                  onClick={onGoToIngest}
+                  className="px-3.5 py-1.5 rounded-lg bg-[#0F766E] text-white text-xs font-bold cursor-pointer"
+                >
+                  前往匯入系所統計 CSV
+                </button>
+              )}
+            </div>
+          ) : (
+            <EChartBox
+              option={outcomeOption}
+              height={350}
+              onChartClick={(p) => {
+                const target = departments[p?.dataIndex]?.name;
+                if (target) {
+                  onSelectDepartment(selectedDepartment === target ? '全部系所' : target);
+                }
+              }}
+            />
+          )}
         </div>
       </div>
 
@@ -164,7 +198,7 @@ export const EnrollmentModule: React.FC<EnrollmentModuleProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div>
             <h3 className="text-[15px] font-bold text-slate-900">
-              📋 育達科技大學 {selectedYear} 學年度各院系辦學績效計分卡
+              📋 育達科技大學 {selectedYear ? `${selectedYear} 學年度` : ''}各院系辦學績效計分卡
             </h3>
             <p className="text-xs text-slate-500">
               支援多指標排序，點擊任一系所列即可與全站儀表板互動連動篩選
@@ -211,7 +245,14 @@ export const EnrollmentModule: React.FC<EnrollmentModuleProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {sortedDepts.map((d) => {
+              {sortedDepts.length === 0 ? (
+                <tr>
+                  <td colSpan={11} className="py-8 text-center text-slate-500">
+                    尚無已匯入之真實各系所績效計分卡資料
+                  </td>
+                </tr>
+              ) : (
+                sortedDepts.map((d) => {
                 const isSelected = selectedDepartment === d.name;
                 return (
                   <tr
@@ -241,7 +282,8 @@ export const EnrollmentModule: React.FC<EnrollmentModuleProps> = ({
                     <td className="py-2 px-2 text-amber-700 font-semibold">{d.satisfactionScore} / 5</td>
                   </tr>
                 );
-              })}
+              })
+              )}
             </tbody>
           </table>
         </div>

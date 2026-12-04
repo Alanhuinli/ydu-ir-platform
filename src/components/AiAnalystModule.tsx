@@ -2,7 +2,18 @@
 
 import React, { useState } from 'react';
 import { AiAnalysisReport } from '@/lib/types';
-import { Sparkles, ShieldCheck, Lock, Download, Play, CheckCircle2, AlertTriangle, TrendingUp } from 'lucide-react';
+import {
+  Sparkles,
+  ShieldCheck,
+  Lock,
+  Download,
+  Play,
+  CheckCircle2,
+  AlertTriangle,
+  TrendingUp,
+  Compass,
+  Globe2,
+} from 'lucide-react';
 
 interface AiAnalystModuleProps {
   canRunAi: boolean;
@@ -10,14 +21,16 @@ interface AiAnalystModuleProps {
 }
 
 const PRESET_TOPICS = [
-  '114學年度全校休退學風險深度診斷與留任介入方案',
-  '境外學位生（1,197人）結構依賴度與新南向招生策略評估',
+  '當期全校休退學風險深度診斷與留任介入方案',
+  '境外學位生結構依賴度與新南向招生策略評估',
   '三大學院註冊率、證照成效與畢業就業力全景診斷',
   '高風險異常系所 Z-Score 偵測與輔導資源優先配置建議',
 ];
 
 export const AiAnalystModule: React.FC<AiAnalystModuleProps> = ({ canRunAi, rlsScope }) => {
   const [topic, setTopic] = useState(PRESET_TOPICS[0]);
+  const [includeSwot, setIncludeSwot] = useState(true);
+  const [includePest, setIncludePest] = useState(true);
   const [loading, setLoading] = useState(false);
   const [report, setReport] = useState<AiAnalysisReport | null>(null);
   const [error, setError] = useState('');
@@ -31,7 +44,7 @@ export const AiAnalystModule: React.FC<AiAnalystModuleProps> = ({ canRunAi, rlsS
       const res = await fetch('/api/ai/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topic: t }),
+        body: JSON.stringify({ topic: t, includeSwot, includePest }),
       });
       const json = await res.json();
       if (!res.ok) setError(json.error || 'AI 分析失敗');
@@ -45,7 +58,7 @@ export const AiAnalystModule: React.FC<AiAnalystModuleProps> = ({ canRunAi, rlsS
 
   const downloadMarkdown = () => {
     if (!report) return;
-    const md = [
+    const sections: string[] = [
       `# 育達科技大學 IR AI 自動化校務決策報告`,
       `- **分析主題**：${report.topic}`,
       `- **分析範圍**：${report.scopeLabel}`,
@@ -63,12 +76,47 @@ export const AiAnalystModule: React.FC<AiAnalystModuleProps> = ({ canRunAi, rlsS
       '',
       `## 三、關鍵異常與亮點發現`,
       ...report.keyFindings.map((f, i) => `${i + 1}. **${f.title}**（${f.metric}）：${f.detail}`),
-      '',
-      `## 四、短中長期行動方案與責任單位`,
-      ...report.actionPlan.map((a) => `- **${a.horizon}**｜${a.owner}：${a.action}（目標 KPI：${a.kpi}）`),
-    ].join('\n');
+    ];
 
-    const blob = new Blob(['\uFEFF' + md], { type: 'text/markdown;charset=utf-8;' });
+    if (report.swot) {
+      sections.push(
+        '',
+        `## 四、SWOT 策略環境分析與 TOWS 交叉策略`,
+        `### 內部優勢 (Strengths)`,
+        ...report.swot.strengths.map((s) => `- ${s}`),
+        `### 內部劣勢 (Weaknesses)`,
+        ...report.swot.weaknesses.map((w) => `- ${w}`),
+        `### 外部機會 (Opportunities)`,
+        ...report.swot.opportunities.map((o) => `- ${o}`),
+        `### 外部威脅 (Threats)`,
+        ...report.swot.threats.map((t) => `- ${t}`),
+        `### TOWS 交叉行動策略`,
+        ...report.swot.towsStrategies.map((st) => `- **${st.type}**：${st.strategy}`)
+      );
+    }
+
+    if (report.pest) {
+      sections.push(
+        '',
+        `## 五、PEST 總體環境四構面分析`,
+        `### P｜政治與高教政策 (Political)`,
+        ...report.pest.political.map((p) => `- **${p.factor}**（${p.impact}）：${p.detail}`),
+        `### E｜經濟與產業結構 (Economic)`,
+        ...report.pest.economic.map((p) => `- **${p.factor}**（${p.impact}）：${p.detail}`),
+        `### S｜社會與少子化人口趨勢 (Social)`,
+        ...report.pest.social.map((p) => `- **${p.factor}**（${p.impact}）：${p.detail}`),
+        `### T｜科技與 AI 數位轉型 (Technological)`,
+        ...report.pest.technological.map((p) => `- **${p.factor}**（${p.impact}）：${p.detail}`)
+      );
+    }
+
+    sections.push(
+      '',
+      `## 六、短中長期行動方案與責任單位`,
+      ...report.actionPlan.map((a) => `- **${a.horizon}**｜${a.owner}：${a.action}（目標 KPI：${a.kpi}）`)
+    );
+
+    const blob = new Blob(['\uFEFF' + sections.join('\n')], { type: 'text/markdown;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -82,10 +130,10 @@ export const AiAnalystModule: React.FC<AiAnalystModuleProps> = ({ canRunAi, rlsS
       <div className="ir-card p-8 text-center space-y-3">
         <Lock className="w-10 h-10 text-amber-600 mx-auto" />
         <h3 className="text-base font-extrabold text-slate-900">
-          RBAC 權限控管：唯讀帳號 (bi_reader) 無法執行 AI 深度診斷引擎
+          RBAC 權限控管：此帳號未獲授權執行 AI 深度診斷引擎
         </h3>
         <p className="text-xs text-slate-600 max-w-xl mx-auto">
-          AI 自動化校務分析涉及跨維度異常偵測與系所風險評級，僅開放予系統管理員、IR 分析師與各學院院長／系主任使用。
+          AI 自動化校務分析涉及跨維度異常偵測、SWOT／PEST 策略診斷與系所風險評級，僅開放予獲總管理者授予「AI 診斷」權限之帳號使用。
         </p>
       </div>
     );
@@ -99,16 +147,41 @@ export const AiAnalystModule: React.FC<AiAnalystModuleProps> = ({ canRunAi, rlsS
           <div>
             <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
               <Sparkles className="w-5 h-5 text-amber-500" />
-              育達科大 IR AI 自動化統計推理與決策簡報生成器
+              育達科大 IR AI 自動化統計推理、SWOT 與 PEST 環境分析引擎
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              自動運算 Pearson 相關係數、線性趨勢斜率與系所 Z-Score 異常偵測，即時產出可執行之校務決策報告（目前 RLS 範圍：{rlsScope}）
+              基於實測匯入之真實資料自動運算 Pearson 相關係數、趨勢斜率、Z-Score 異常偵測，並可同步產出 SWOT／TOWS 與 PEST 總體環境策略報告（RLS 範圍：{rlsScope}）
             </p>
           </div>
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
             <ShieldCheck className="w-4 h-4" />
             地端零個資外洩推理模式 (Zero-Leakage)
           </span>
+        </div>
+
+        {/* Toggleable SWOT & PEST Environmental Analysis Options */}
+        <div className="flex flex-wrap items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+          <span className="text-xs font-extrabold text-slate-700">同步環境策略模組：</span>
+          <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white border border-teal-200 text-xs font-bold text-slate-800 cursor-pointer hover:bg-teal-50/60 transition-colors">
+            <input
+              type="checkbox"
+              checked={includeSwot}
+              onChange={(e) => setIncludeSwot(e.target.checked)}
+              className="w-4 h-4 accent-[#0F766E]"
+            />
+            <Compass className="w-3.5 h-3.5 text-[#0F766E]" />
+            同步執行 SWOT 內部／外部策略矩陣（含 TOWS 交叉策略）
+          </label>
+          <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white border border-indigo-200 text-xs font-bold text-slate-800 cursor-pointer hover:bg-indigo-50/60 transition-colors">
+            <input
+              type="checkbox"
+              checked={includePest}
+              onChange={(e) => setIncludePest(e.target.checked)}
+              className="w-4 h-4 accent-indigo-700"
+            />
+            <Globe2 className="w-3.5 h-3.5 text-indigo-700" />
+            同步執行 PEST 總體環境分析（政治／經濟／社會／科技）
+          </label>
         </div>
 
         <div className="flex flex-wrap gap-2">
@@ -143,7 +216,7 @@ export const AiAnalystModule: React.FC<AiAnalystModuleProps> = ({ canRunAi, rlsS
             className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-gradient-to-r from-[#0B1F3A] to-[#0F766E] text-white text-sm font-bold hover:opacity-95 disabled:opacity-50 cursor-pointer shrink-0"
           >
             <Play className="w-4 h-4" />
-            {loading ? 'AI 統計推理運算中...' : '啟動 AI 自動化分析'}
+            {loading ? 'AI 統計與環境分析運算中...' : '啟動 AI 自動化分析'}
           </button>
         </div>
 
@@ -171,7 +244,7 @@ export const AiAnalystModule: React.FC<AiAnalystModuleProps> = ({ canRunAi, rlsS
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#0F766E] text-white text-xs font-bold hover:bg-[#115E59] cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
-                匯出 Markdown 決策報告
+                匯出完整 Markdown 決策報告（含 SWOT/PEST）
               </button>
             </div>
             <p className="text-sm text-slate-700 leading-relaxed bg-slate-50 p-4 rounded-lg border border-slate-200">
@@ -190,7 +263,7 @@ export const AiAnalystModule: React.FC<AiAnalystModuleProps> = ({ canRunAi, rlsS
               <div className="text-2xl font-extrabold text-rose-700 mt-1">
                 {report.statisticalHighlights.pearsonRegVsDropout}
               </div>
-              <div className="text-[11px] text-slate-500 mt-1">顯著負相關（招生媒合度影響留任）</div>
+              <div className="text-[11px] text-slate-500 mt-1">招生媒合度與留任連動檢定</div>
             </div>
             <div className="ir-card p-4">
               <div className="text-xs text-slate-500">Z-Score 最高異常預警系所</div>
@@ -198,7 +271,7 @@ export const AiAnalystModule: React.FC<AiAnalystModuleProps> = ({ canRunAi, rlsS
                 {report.statisticalHighlights.topAnomalyDept}
               </div>
               <div className="text-[11px] text-slate-500 mt-1">
-                Z = +{report.statisticalHighlights.topAnomalyZScore}（需優先介入）
+                Z = +{report.statisticalHighlights.topAnomalyZScore}（優先關注介入）
               </div>
             </div>
             <div className="ir-card p-4">
@@ -216,6 +289,127 @@ export const AiAnalystModule: React.FC<AiAnalystModuleProps> = ({ canRunAi, rlsS
               <div className="text-[11px] text-slate-500 mt-1">休退學率 ≥10% 或註冊率 &lt;74%</div>
             </div>
           </div>
+
+          {/* SWOT & TOWS Matrix Card */}
+          {report.swot && (
+            <div className="ir-card p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-[15px] font-extrabold text-slate-900 flex items-center gap-2">
+                  <Compass className="w-4 h-4 text-[#0F766E]" />
+                  SWOT 校務策略環境矩陣與 TOWS 交叉行動方案（實測數據驅動）
+                </h4>
+                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200">
+                  S・W 內部盤點 × O・T 外部機會與威脅
+                </span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <div className="rounded-xl p-4 bg-emerald-50/70 border border-emerald-200">
+                  <div className="text-xs font-extrabold text-emerald-900 mb-2">
+                    S｜內部優勢 (Strengths)
+                  </div>
+                  <ul className="space-y-1.5 text-xs text-slate-700 list-disc pl-4 leading-relaxed">
+                    {report.swot.strengths.map((s, i) => (
+                      <li key={i}>{s}</li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="rounded-xl p-4 bg-rose-50/70 border border-rose-200">
+                  <div className="text-xs font-extrabold text-rose-900 mb-2">
+                    W｜內部劣勢 (Weaknesses)
+                  </div>
+                  <ul className="space-y-1.5 text-xs text-slate-700 list-disc pl-4 leading-relaxed">
+                    {report.swot.weaknesses.map((w, i) => (
+                      <li key={i}>{w}</li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="rounded-xl p-4 bg-sky-50/70 border border-sky-200">
+                  <div className="text-xs font-extrabold text-sky-900 mb-2">
+                    O｜外部機會 (Opportunities)
+                  </div>
+                  <ul className="space-y-1.5 text-xs text-slate-700 list-disc pl-4 leading-relaxed">
+                    {report.swot.opportunities.map((o, i) => (
+                      <li key={i}>{o}</li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="rounded-xl p-4 bg-amber-50/70 border border-amber-200">
+                  <div className="text-xs font-extrabold text-amber-900 mb-2">
+                    T｜外部威脅 (Threats)
+                  </div>
+                  <ul className="space-y-1.5 text-xs text-slate-700 list-disc pl-4 leading-relaxed">
+                    {report.swot.threats.map((t, i) => (
+                      <li key={i}>{t}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-slate-100">
+                <div className="text-xs font-extrabold text-slate-800 mb-2">
+                  🧭 TOWS 交叉策略組合建議
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-2.5">
+                  {report.swot.towsStrategies.map((st, i) => (
+                    <div key={i} className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1">
+                      <span className="inline-block text-[11px] font-extrabold px-2 py-0.5 rounded bg-[#0B1F3A] text-amber-300">
+                        {st.type}
+                      </span>
+                      <p className="text-xs text-slate-700 leading-relaxed">{st.strategy}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* PEST Macro-Environment Card */}
+          {report.pest && (
+            <div className="ir-card p-5 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-[15px] font-extrabold text-slate-900 flex items-center gap-2">
+                  <Globe2 className="w-4 h-4 text-indigo-700" />
+                  PEST 總體環境四構面掃描（政治政策／經濟產業／社會人口／科技轉型）
+                </h4>
+                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200">
+                  技職高教總體環境評估
+                </span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+                {(
+                  [
+                    ['P｜政治與高教政策', report.pest.political, 'border-t-indigo-600'],
+                    ['E｜經濟與產業結構', report.pest.economic, 'border-t-emerald-600'],
+                    ['S｜社會與人口趨勢', report.pest.social, 'border-t-amber-600'],
+                    ['T｜科技與 AI 轉型', report.pest.technological, 'border-t-cyan-600'],
+                  ] as const
+                ).map(([title, factors, borderCls]) => (
+                  <div key={title} className={`rounded-xl border border-slate-200 border-t-4 ${borderCls} bg-slate-50/70 p-3.5 space-y-2.5`}>
+                    <div className="text-xs font-extrabold text-slate-900">{title}</div>
+                    {factors.map((f, idx) => (
+                      <div key={idx} className="bg-white border border-slate-200 rounded-lg p-2.5 space-y-1">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="text-[11.5px] font-bold text-slate-900">{f.factor}</span>
+                          <span
+                            className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded shrink-0 ${
+                              f.impact === '正向'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : f.impact === '挑戰'
+                                ? 'bg-rose-100 text-rose-800'
+                                : 'bg-slate-100 text-slate-700'
+                            }`}
+                          >
+                            {f.impact}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-600 leading-relaxed">{f.detail}</p>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Key Findings & Action Plan */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">

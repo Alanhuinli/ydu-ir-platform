@@ -1,15 +1,20 @@
 import { get, put } from '@vercel/blob';
+import { computeRealAnnualTrends } from './csvDriver';
 import { hashPassword, ROLE_PERMISSIONS } from './security';
 import {
   AcademicYearTrend,
   AuditLogEntry,
+  DatasetCategory,
+  DepartmentTermRecord,
+  EarlyWarningTermRecord,
   IngestedDataset,
   PdpaPolicy,
+  RetentionReasonTermRecord,
   SafeUser,
+  StudentOriginTermRecord,
   UserAccount,
   UserPermissions,
 } from './types';
-import { YDU_ANNUAL_TRENDS } from './yduData';
 
 const STORE_BLOB_PATH = 'state/ydu-ir-store.json';
 const ROOT_ADMIN_ID = 'usr-admin-01';
@@ -40,18 +45,15 @@ export interface GlobalIrStore {
   auditLogs: AuditLogEntry[];
   ingestedDatasets: IngestedDataset[];
   customAnnualTrends: AcademicYearTrend[];
+  departmentSnapshots: DepartmentTermRecord[];
+  retentionReasonSnapshots: RetentionReasonTermRecord[];
+  originSnapshots: StudentOriginTermRecord[];
+  earlyWarningSnapshots: EarlyWarningTermRecord[];
   loginAttempts: Record<string, { count: number; lockedUntil: number }>;
 }
 
 export function getMergedAnnualTrends(store: GlobalIrStore): AcademicYearTrend[] {
-  const byYear = new Map<number, AcademicYearTrend>();
-  for (const t of YDU_ANNUAL_TRENDS) {
-    byYear.set(t.rocYear, t);
-  }
-  for (const t of store.customAnnualTrends || []) {
-    byYear.set(t.rocYear, t);
-  }
-  return Array.from(byYear.values()).sort((a, b) => a.rocYear - b.rocYear);
+  return computeRealAnnualTrends(store.departmentSnapshots || [], store.customAnnualTrends || []);
 }
 
 const globalForStore = globalThis as unknown as { __yduIrStore?: GlobalIrStore };
@@ -167,29 +169,13 @@ function createInitialStore(): GlobalIrStore {
         details: 'RBAC 權限防護攔截：BI_READER 角色無權存取後台權限管理模組 (HTTP 403)',
       },
     ],
-    ingestedDatasets: [
-      {
-        id: 'ds-init-01',
-        name: '114-1_各系註冊率與休退學官方彙總.csv',
-        category: '休退學異動',
-        academicYear: 114,
-        semester: '1',
-        unitName: '教務處',
-        snapshotDate: '2025-10-15',
-        blobPartitionPath: 'datasets/114/1/ds-init-01.json',
-        uploadedBy: 'analyst',
-        uploadedAt: '2026-12-04 10:05:49',
-        rowCount: 10,
-        piiFieldsDetected: ['學號 (學號→SHA-256去識別化)', '學生姓名 (姓名→遮罩保護)', '聯絡手機 (聯絡電話→已遮蔽)'],
-        piiValuesMasked: 30,
-        kSuppressedCells: 2,
-        previewRows: [
-          { 學年度: 114, 學期: '第1學期', 學院: '休閒創意學院', 系所: '餐旅經營系', 匿名代碼: 'YDU-ANON-2E5B78', 姓名: '阮○安', 狀態: '期中預警', 休退人數: 26 },
-          { 學年度: 114, 學期: '第1學期', 學院: '科技創新學院', 系所: '資訊管理系(所)', 匿名代碼: 'YDU-ANON-3A9D88', 姓名: '謝○豪', 狀態: '追蹤觀察', 休退人數: 18 },
-        ],
-      },
-    ],
+    // Pure real-data mode: zero pre-seeded demo datasets or fake student/department rows
+    ingestedDatasets: [],
     customAnnualTrends: [],
+    departmentSnapshots: [],
+    retentionReasonSnapshots: [],
+    originSnapshots: [],
+    earlyWarningSnapshots: [],
     loginAttempts: {},
   };
 }
@@ -225,22 +211,33 @@ export async function loadStore(): Promise<GlobalIrStore> {
       const text = await new Response(res.stream).text();
       const parsed = JSON.parse(text) as Partial<GlobalIrStore>;
       const fallback = createInitialStore();
+      // Scrub legacy demo dataset 'ds-init-01' automatically when upgrading to pure real-data mode
+      const rawDatasets = Array.isArray(parsed.ingestedDatasets) ? parsed.ingestedDatasets : [];
+      const hadDemoDataset = rawDatasets.some((d) => d.id === 'ds-init-01');
+      const cleanedDatasets: IngestedDataset[] = rawDatasets
+        .filter((d) => d.id !== 'ds-init-01')
+        .map((d) => ({
+          ...d,
+          category: (d.category as DatasetCategory) || '其他校務資料集',
+          academicYear: typeof d.academicYear === 'number' ? d.academicYear : 114,
+          semester: d.semester === '1' || d.semester === '2' || d.semester === 'ALL' ? d.semester : '1',
+          appliedToDashboardCount: typeof d.appliedToDashboardCount === 'number' ? d.appliedToDashboardCount : 0,
+        }));
+
       const merged: GlobalIrStore = {
         users: Array.isArray(parsed.users) && parsed.users.length > 0 ? parsed.users : fallback.users,
         pdpaPolicy: parsed.pdpaPolicy ? { ...fallback.pdpaPolicy, ...parsed.pdpaPolicy } : fallback.pdpaPolicy,
         auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : fallback.auditLogs,
-        ingestedDatasets: Array.isArray(parsed.ingestedDatasets)
-          ? parsed.ingestedDatasets.map((d) => ({
-              ...d,
-              academicYear: typeof d.academicYear === 'number' ? d.academicYear : 114,
-              semester: d.semester === '1' || d.semester === '2' || d.semester === 'ALL' ? d.semester : '1',
-            }))
-          : fallback.ingestedDatasets,
+        ingestedDatasets: cleanedDatasets,
         customAnnualTrends: Array.isArray(parsed.customAnnualTrends) ? parsed.customAnnualTrends : [],
+        departmentSnapshots: Array.isArray(parsed.departmentSnapshots) ? parsed.departmentSnapshots : [],
+        retentionReasonSnapshots: Array.isArray(parsed.retentionReasonSnapshots) ? parsed.retentionReasonSnapshots : [],
+        originSnapshots: Array.isArray(parsed.originSnapshots) ? parsed.originSnapshots : [],
+        earlyWarningSnapshots: Array.isArray(parsed.earlyWarningSnapshots) ? parsed.earlyWarningSnapshots : [],
         loginAttempts: parsed.loginAttempts && typeof parsed.loginAttempts === 'object' ? parsed.loginAttempts : {},
       };
       // Safety invariant & automatic root credential migration (replaces legacy 'admin' with configured root account)
-      let migrated = false;
+      let migrated = hadDemoDataset;
       const rootIdx = merged.users.findIndex(
         (u) => u.id === ROOT_ADMIN_ID || u.username.toLowerCase() === 'admin'
       );

@@ -2,24 +2,24 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  applySemesterToDepartments,
-  applySemesterToReasons,
   formatAcademicYearLabel,
   formatPeriodShortTag,
-  projectDepartmentsForYear,
-  projectOriginsForYear,
-  projectReasonsForYear,
+  selectRealDepartments,
+  selectRealOrigins,
+  selectRealReasons,
+  selectRealWarnings,
 } from '@/lib/biModel';
 import {
   AcademicYearTrend,
-  DepartmentMetric,
-  EarlyWarningStudent,
+  DepartmentTermRecord,
+  EarlyWarningTermRecord,
   IngestedDataset,
   PdpaPolicy,
-  RetentionReason,
+  RetentionReasonTermRecord,
   RoleId,
   SafeUser,
   SemesterCode,
+  StudentOriginTermRecord,
 } from '@/lib/types';
 import { LoginPortal } from './LoginPortal';
 import { OverviewModule } from './OverviewModule';
@@ -76,11 +76,12 @@ interface OverviewPayload {
   };
   rlsScope: string;
   pdpaPolicy: PdpaPolicy;
-  departments: (DepartmentMetric & { suspensionDisplay?: string; dropoutDisplay?: string })[];
+  hasRealData: boolean;
+  departmentSnapshots: (DepartmentTermRecord & { suspensionDisplay?: string; dropoutDisplay?: string })[];
   annualTrends: AcademicYearTrend[];
-  retentionReasons: RetentionReason[];
-  studentOrigins: { region: string; count: number; type: string }[];
-  earlyWarnings: EarlyWarningStudent[];
+  retentionReasonSnapshots: RetentionReasonTermRecord[];
+  originSnapshots: StudentOriginTermRecord[];
+  earlyWarningSnapshots: EarlyWarningTermRecord[];
   earlyWarningBlocked: boolean;
   ingestedDatasets: IngestedDataset[];
   previewUser?: SafeUser | null;
@@ -91,7 +92,7 @@ export const IrDashboardShell: React.FC = () => {
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [payload, setPayload] = useState<OverviewPayload | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>('overview');
-  const [selectedYear, setSelectedYear] = useState<number>(114);
+  const [selectedYear, setSelectedYear] = useState<number | null>(null);
   const [selectedSemester, setSelectedSemester] = useState<SemesterCode>('ALL');
   const [selectedCollege, setSelectedCollege] = useState<string>('全部學院');
   const [selectedDepartment, setSelectedDepartment] = useState<string>('全部系所');
@@ -99,16 +100,32 @@ export const IrDashboardShell: React.FC = () => {
   const [switchableUsers, setSwitchableUsers] = useState<SafeUser[]>([]);
   const [loadingSwitch, setLoadingSwitch] = useState(false);
 
-  const fetchOverview = useCallback(async (previewUserId?: string | null) => {
+  const fetchOverview = useCallback(async (previewUserId?: string | null, preferredYear?: number) => {
     const url = previewUserId
       ? `/api/ir/overview?previewUserId=${encodeURIComponent(previewUserId)}`
       : '/api/ir/overview';
     const dataRes = await fetch(url, { cache: 'no-store' });
     if (dataRes.ok) {
-      const dataJson = await dataRes.json();
+      const dataJson: OverviewPayload = await dataRes.json();
       setPayload(dataJson);
       setSelectedCollege('全部學院');
       setSelectedDepartment('全部系所');
+      const allYears = Array.from(
+        new Set([
+          ...dataJson.annualTrends.map((t) => t.rocYear),
+          ...dataJson.departmentSnapshots.map((d) => d.academicYear),
+          ...dataJson.retentionReasonSnapshots.map((r) => r.academicYear),
+          ...dataJson.originSnapshots.map((o) => o.academicYear),
+          ...dataJson.earlyWarningSnapshots.map((w) => w.academicYear),
+        ])
+      ).sort((a, b) => a - b);
+      if (preferredYear && allYears.includes(preferredYear)) {
+        setSelectedYear(preferredYear);
+      } else if (allYears.length > 0) {
+        setSelectedYear((prev) => (prev && allYears.includes(prev) ? prev : allYears[allYears.length - 1]));
+      } else {
+        setSelectedYear(null);
+      }
     }
   }, []);
 
@@ -173,50 +190,43 @@ export const IrDashboardShell: React.FC = () => {
     setActiveTab('overview');
   };
 
-  const availableYears = useMemo(
-    () => (payload?.annualTrends || []).map((t) => t.rocYear),
-    [payload]
-  );
-
-  const isFullSchoolScope = useMemo(
-    () => (payload ? new Set(payload.departments.map((d) => d.college)).size >= 3 : false),
-    [payload]
-  );
+  const availableYears = useMemo(() => {
+    if (!payload) return [];
+    return Array.from(
+      new Set([
+        ...payload.annualTrends.map((t) => t.rocYear),
+        ...payload.departmentSnapshots.map((d) => d.academicYear),
+        ...payload.retentionReasonSnapshots.map((r) => r.academicYear),
+        ...payload.originSnapshots.map((o) => o.academicYear),
+        ...payload.earlyWarningSnapshots.map((w) => w.academicYear),
+      ])
+    ).sort((a, b) => a - b);
+  }, [payload]);
 
   const yearDepartments = useMemo(() => {
     if (!payload) return [];
-    const projected = projectDepartmentsForYear(
-      payload.departments,
-      selectedYear,
-      payload.annualTrends,
-      isFullSchoolScope
-    );
-    return applySemesterToDepartments(projected, selectedSemester);
-  }, [payload, selectedYear, selectedSemester, isFullSchoolScope]);
+    return selectRealDepartments(payload.departmentSnapshots, selectedYear, selectedSemester);
+  }, [payload, selectedYear, selectedSemester]);
 
   const prevYearDepartments = useMemo(() => {
-    if (!payload) return [];
-    const prevExists = payload.annualTrends.some((t) => t.rocYear === selectedYear - 1);
-    if (!prevExists) return [];
-    const projected = projectDepartmentsForYear(
-      payload.departments,
-      selectedYear - 1,
-      payload.annualTrends,
-      isFullSchoolScope
-    );
-    return applySemesterToDepartments(projected, selectedSemester);
-  }, [payload, selectedYear, selectedSemester, isFullSchoolScope]);
+    if (!payload || selectedYear === null) return [];
+    return selectRealDepartments(payload.departmentSnapshots, selectedYear - 1, selectedSemester);
+  }, [payload, selectedYear, selectedSemester]);
 
   const yearReasons = useMemo(() => {
     if (!payload) return [];
-    const projected = projectReasonsForYear(payload.retentionReasons, selectedYear, payload.annualTrends);
-    return applySemesterToReasons(projected, selectedSemester);
+    return selectRealReasons(payload.retentionReasonSnapshots, selectedYear, selectedSemester);
   }, [payload, selectedYear, selectedSemester]);
 
   const yearOrigins = useMemo(() => {
     if (!payload) return [];
-    return projectOriginsForYear(payload.studentOrigins, selectedYear, payload.annualTrends);
-  }, [payload, selectedYear]);
+    return selectRealOrigins(payload.originSnapshots, selectedYear, selectedSemester);
+  }, [payload, selectedYear, selectedSemester]);
+
+  const yearWarnings = useMemo(() => {
+    if (!payload) return [];
+    return selectRealWarnings(payload.earlyWarningSnapshots, selectedYear, selectedSemester);
+  }, [payload, selectedYear, selectedSemester]);
 
   if (checkingAuth) {
     return (
@@ -272,15 +282,17 @@ export const IrDashboardShell: React.FC = () => {
     setSelectedDepartment('全部系所');
   };
 
+  const latestAvailableYear = availableYears.length > 0 ? availableYears[availableYears.length - 1] : null;
+
   const handleResetSlicers = () => {
-    setSelectedYear(114);
+    setSelectedYear(latestAvailableYear);
     setSelectedSemester('ALL');
     setSelectedCollege('全部學院');
     setSelectedDepartment('全部系所');
   };
 
   const hasCustomFilter =
-    selectedYear !== 114 ||
+    selectedYear !== latestAvailableYear ||
     selectedSemester !== 'ALL' ||
     selectedCollege !== '全部學院' ||
     selectedDepartment !== '全部系所';
@@ -306,21 +318,28 @@ export const IrDashboardShell: React.FC = () => {
                     <ShieldCheck className="w-3.5 h-3.5" />
                     PDPA 個資去識別化 (k ≥ {auth.pdpaPolicy.kAnonymityThreshold})
                   </span>
-                  <label className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/30 text-xs font-semibold cursor-pointer transition-colors">
-                    <Calendar className="w-3.5 h-3.5 text-amber-300" />
-                    <select
-                      aria-label="選擇學年度"
-                      value={selectedYear}
-                      onChange={(e) => setSelectedYear(Number(e.target.value))}
-                      className="bg-transparent text-white font-bold text-xs focus:outline-none cursor-pointer"
-                    >
-                      {[...availableYears].reverse().map((yr) => (
-                        <option key={yr} value={yr} className="text-slate-900 bg-white">
-                          {formatAcademicYearLabel(yr)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  {availableYears.length > 0 ? (
+                    <label className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/30 text-xs font-semibold cursor-pointer transition-colors">
+                      <Calendar className="w-3.5 h-3.5 text-amber-300" />
+                      <select
+                        aria-label="選擇學年度"
+                        value={selectedYear ?? ''}
+                        onChange={(e) => setSelectedYear(Number(e.target.value))}
+                        className="bg-transparent text-white font-bold text-xs focus:outline-none cursor-pointer"
+                      >
+                        {[...availableYears].reverse().map((yr) => (
+                          <option key={yr} value={yr} className="text-slate-900 bg-white">
+                            {formatAcademicYearLabel(yr)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 border border-white/25 text-xs font-semibold">
+                      <Calendar className="w-3.5 h-3.5 text-amber-300" />
+                      待匯入真實學年度資料
+                    </span>
+                  )}
                 </div>
                 <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight">
                   {payload.meta.universityName}｜{payload.meta.systemName}
@@ -508,23 +527,27 @@ export const IrDashboardShell: React.FC = () => {
                     <Calendar className="w-3.5 h-3.5 text-[#0F766E]" />
                     學年度：
                   </span>
-                  {availableYears.map((yr) => {
-                    const active = selectedYear === yr;
-                    return (
-                      <button
-                        key={yr}
-                        type="button"
-                        onClick={() => setSelectedYear(yr)}
-                        className={`px-2.5 py-1 rounded-md text-xs font-bold transition-all cursor-pointer ${
-                          active
-                            ? 'bg-[#0B1F3A] text-amber-300 shadow-sm ring-1 ring-[#0B1F3A]'
-                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                        }`}
-                      >
-                        {yr}學年
-                      </button>
-                    );
-                  })}
+                  {availableYears.length > 0 ? (
+                    availableYears.map((yr) => {
+                      const active = selectedYear === yr;
+                      return (
+                        <button
+                          key={yr}
+                          type="button"
+                          onClick={() => setSelectedYear(yr)}
+                          className={`px-2.5 py-1 rounded-md text-xs font-bold transition-all cursor-pointer ${
+                            active
+                              ? 'bg-[#0B1F3A] text-amber-300 shadow-sm ring-1 ring-[#0B1F3A]'
+                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          }`}
+                        >
+                          {yr}學年
+                        </button>
+                      );
+                    })
+                  ) : (
+                    <span className="text-xs text-slate-400 font-medium">尚無已匯入學年度（請至「多源資料蒐集」匯入）</span>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-1 pl-2 border-l border-slate-200">
@@ -599,7 +622,9 @@ export const IrDashboardShell: React.FC = () => {
               annualTrends={payload.annualTrends}
               rlsScope={payload.rlsScope}
               selectedYear={selectedYear}
-              periodTag={formatPeriodShortTag(selectedYear, selectedSemester)}
+              periodTag={selectedYear ? formatPeriodShortTag(selectedYear, selectedSemester) : '待匯入'}
+              canIngest={effectivePermissions.canIngestData}
+              onGoToIngest={() => setActiveTab('ingest')}
               onSelectYear={setSelectedYear}
               selectedCollege={selectedCollege}
               onSelectCollege={handleCollegeChange}
@@ -611,7 +636,7 @@ export const IrDashboardShell: React.FC = () => {
             <RetentionModule
               departments={collegeFilteredDepartments}
               reasons={yearReasons}
-              earlyWarnings={payload.earlyWarnings.filter((w) => {
+              earlyWarnings={yearWarnings.filter((w) => {
                 if (selectedCollege !== '全部學院' && w.college !== selectedCollege) return false;
                 if (selectedDepartment !== '全部系所' && w.department !== selectedDepartment) return false;
                 return true;
@@ -622,6 +647,8 @@ export const IrDashboardShell: React.FC = () => {
               selectedYear={selectedYear}
               selectedDepartment={selectedDepartment}
               onSelectDepartment={setSelectedDepartment}
+              canIngest={effectivePermissions.canIngestData}
+              onGoToIngest={() => setActiveTab('ingest')}
             />
           )}
           {activeTab === 'enrollment' && (
@@ -631,6 +658,8 @@ export const IrDashboardShell: React.FC = () => {
               selectedYear={selectedYear}
               selectedDepartment={selectedDepartment}
               onSelectDepartment={setSelectedDepartment}
+              canIngest={effectivePermissions.canIngestData}
+              onGoToIngest={() => setActiveTab('ingest')}
             />
           )}
           {activeTab === 'ingest' && (
@@ -639,12 +668,8 @@ export const IrDashboardShell: React.FC = () => {
               pdpaPolicy={auth.pdpaPolicy}
               datasets={payload.ingestedDatasets}
               annualTrends={payload.annualTrends}
-              onDatasetsChange={(next) =>
-                setPayload((prev) => (prev ? { ...prev, ingestedDatasets: next } : prev))
-              }
-              onAnnualTrendsChange={(nextTrends, autoSelectYear) => {
-                setPayload((prev) => (prev ? { ...prev, annualTrends: nextTrends } : prev));
-                if (autoSelectYear) setSelectedYear(autoSelectYear);
+              onDataMutated={async (preferredYear?: number) => {
+                await fetchOverview(previewUser?.id || null, preferredYear);
               }}
             />
           )}

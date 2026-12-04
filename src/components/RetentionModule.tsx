@@ -12,9 +12,11 @@ interface RetentionModuleProps {
   earlyWarningBlocked: boolean;
   pdpaPolicy: PdpaPolicy;
   rlsScope: string;
-  selectedYear: number;
+  selectedYear: number | null;
   selectedDepartment: string;
   onSelectDepartment: (d: string) => void;
+  canIngest: boolean;
+  onGoToIngest: () => void;
 }
 
 export const RetentionModule: React.FC<RetentionModuleProps> = ({
@@ -27,6 +29,8 @@ export const RetentionModule: React.FC<RetentionModuleProps> = ({
   selectedYear,
   selectedDepartment,
   onSelectDepartment,
+  canIngest,
+  onGoToIngest,
 }) => {
   const reasonOption = useMemo(() => {
     return {
@@ -152,31 +156,61 @@ export const RetentionModule: React.FC<RetentionModuleProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div className="lg:col-span-6 ir-card p-4">
           <h3 className="text-[15px] font-bold text-slate-900">
-            ⚠️ {selectedYear} 學年度休學與退學主要原因結構分析（取代 休退學狀況分析.qvw）
+            ⚠️ {selectedYear ? `${selectedYear} 學年度` : ''}休學與退學主要原因結構分析
           </h3>
           <p className="text-xs text-slate-500 mb-2">
-            依上方年度切片器即時計算 {selectedYear} 學年各類異動人次；經濟與志趣因素合計近 6 成
+            由後台匯入之真實「休退學原因結構」CSV 直接驅動（零示範假資料）
           </p>
-          <EChartBox option={reasonOption} height={320} />
+          {reasons.length === 0 ? (
+            <div className="h-[320px] flex flex-col items-center justify-center text-center bg-slate-50/70 rounded-xl border border-dashed border-slate-200 p-6 space-y-2.5">
+              <div className="text-xs font-bold text-slate-700">目前此期別尚無已匯入之真實「休退學原因結構」資料</div>
+              {canIngest && (
+                <button
+                  type="button"
+                  onClick={onGoToIngest}
+                  className="px-3.5 py-1.5 rounded-lg bg-[#0F766E] text-white text-xs font-bold cursor-pointer"
+                >
+                  前往匯入休退學原因 CSV
+                </button>
+              )}
+            </div>
+          ) : (
+            <EChartBox option={reasonOption} height={320} />
+          )}
         </div>
 
         <div className="lg:col-span-6 ir-card p-4">
           <h3 className="text-[15px] font-bold text-slate-900">
-            🎯 {selectedYear} 學年度系所休退學四象限預警矩陣（點擊氣泡下鑽系所）
+            🎯 {selectedYear ? `${selectedYear} 學年度` : ''}系所休退學四象限預警矩陣（點擊氣泡下鑽系所）
           </h3>
           <p className="text-xs text-slate-500 mb-2">
             左上紅區（註冊率 &lt;75% 且休退率 &gt;10%）為高預警系所；點擊氣泡可連動篩選下方個案預警清單
           </p>
-          <EChartBox
-            option={quadrantOption}
-            height={320}
-            onChartClick={(p) => {
-              const deptName = p?.data?.raw?.name;
-              if (deptName) {
-                onSelectDepartment(selectedDepartment === deptName ? '全部系所' : deptName);
-              }
-            }}
-          />
+          {departments.length === 0 ? (
+            <div className="h-[320px] flex flex-col items-center justify-center text-center bg-slate-50/70 rounded-xl border border-dashed border-slate-200 p-6 space-y-2.5">
+              <div className="text-xs font-bold text-slate-700">目前此期別尚無已匯入之真實「各系所校務核心統計」資料</div>
+              {canIngest && (
+                <button
+                  type="button"
+                  onClick={onGoToIngest}
+                  className="px-3.5 py-1.5 rounded-lg bg-[#0F766E] text-white text-xs font-bold cursor-pointer"
+                >
+                  前往匯入系所統計 CSV
+                </button>
+              )}
+            </div>
+          ) : (
+            <EChartBox
+              option={quadrantOption}
+              height={320}
+              onChartClick={(p) => {
+                const deptName = p?.data?.raw?.name;
+                if (deptName) {
+                  onSelectDepartment(selectedDepartment === deptName ? '全部系所' : deptName);
+                }
+              }}
+            />
+          )}
         </div>
       </div>
 
@@ -225,7 +259,14 @@ export const RetentionModule: React.FC<RetentionModuleProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {earlyWarnings.map((w) => (
+                {earlyWarnings.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} className="py-8 text-center text-slate-500">
+                      目前此期別尚無已匯入之真實去識別化早期預警個案（請由教務處／學務處上傳「學生早期預警明細」CSV，入庫前將自動完成學號雜湊與個資遮蔽）
+                    </td>
+                  </tr>
+                ) : (
+                  earlyWarnings.map((w) => (
                   <tr key={w.anonId} className="hover:bg-slate-50">
                     <td className="py-2.5 px-2.5 font-mono font-bold text-[#0F766E]">{w.anonId}</td>
                     <td className="py-2.5 px-2 font-semibold text-slate-900">{w.maskedName}</td>
@@ -252,7 +293,8 @@ export const RetentionModule: React.FC<RetentionModuleProps> = ({
                     <td className="py-2.5 px-2 text-slate-700">{w.primaryFactor}</td>
                     <td className="py-2.5 px-2 text-slate-600 max-w-[260px]">{w.recommendedAction}</td>
                   </tr>
-                ))}
+                  ))
+                )}
               </tbody>
             </table>
           </div>

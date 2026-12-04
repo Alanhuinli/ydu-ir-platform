@@ -1,8 +1,12 @@
 import { NextResponse } from 'next/server';
 import { generateLocalZeroLeakAiReport } from '@/lib/aiEngine';
 import { getActiveSessionContext } from '@/lib/authServer';
-import { appendAndSaveAuditLog, appendAuditLogToStore, saveStore } from '@/lib/store';
-import { YDU_ANNUAL_TRENDS, YDU_DEPARTMENTS, YDU_EARLY_WARNINGS } from '@/lib/yduData';
+import {
+  appendAndSaveAuditLog,
+  appendAuditLogToStore,
+  getMergedAnnualTrends,
+  saveStore,
+} from '@/lib/store';
 
 export async function POST(req: Request) {
   const ctx = await getActiveSessionContext();
@@ -30,22 +34,58 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
     const topic = String(body.topic || '全校休退學風險與留任策略深度診斷').slice(0, 200);
+    const includeSwot = body.includeSwot !== false;
+    const includePest = body.includePest !== false;
     const store = ctx.store;
 
-    const scopedDepartments = ctx.collegeScope
-      ? YDU_DEPARTMENTS.filter((d) => d.college === ctx.collegeScope)
-      : YDU_DEPARTMENTS;
-    const scopedWarnings = ctx.collegeScope
-      ? YDU_EARLY_WARNINGS.filter((w) => w.college === ctx.collegeScope)
-      : YDU_EARLY_WARNINGS;
+    const allTrends = getMergedAnnualTrends(store);
+    const latestYear =
+      typeof body.academicYear === 'number'
+        ? body.academicYear
+        : store.departmentSnapshots.length > 0
+        ? Math.max(...store.departmentSnapshots.map((d) => d.academicYear))
+        : null;
+
+    const yearDepts = latestYear
+      ? store.departmentSnapshots.filter((d) => d.academicYear === latestYear)
+      : [];
+
+    // Deduplicate per department name (prefer 'ALL', else latest semester)
+    const deptMap = new Map<string, (typeof yearDepts)[number]>();
+    for (const d of yearDepts) {
+      if (ctx.collegeScope && d.college !== ctx.collegeScope) continue;
+      const prev = deptMap.get(d.name);
+      if (!prev || d.semester === 'ALL' || (d.semester === '2' && prev.semester === '1')) {
+        deptMap.set(d.name, d);
+      }
+    }
+    const scopedDepartments = Array.from(deptMap.values());
+
+    if (scopedDepartments.length === 0) {
+      return NextResponse.json(
+        {
+          error:
+            '目前尚無已匯入之真實「各系所校務核心統計」資料（系統已移除示範假資料）。請先至「多源資料蒐集 (PDPA)」匯入真實 CSV 後再啟動 AI 自動化統計診斷。',
+        },
+        { status: 400 }
+      );
+    }
+
+    const scopedWarnings = store.earlyWarningSnapshots.filter((w) => {
+      if (latestYear && w.academicYear !== latestYear) return false;
+      if (ctx.collegeScope && w.college !== ctx.collegeScope) return false;
+      return true;
+    });
 
     const report = generateLocalZeroLeakAiReport({
       topic,
-      scopeLabel: ctx.collegeScope || '育達科技大學全校（三大學院・10 系所）',
+      scopeLabel: `${latestYear} 學年度｜${ctx.collegeScope || '育達科技大學全校'}（實測 ${scopedDepartments.length} 系所）`,
       departments: scopedDepartments,
-      trends: YDU_ANNUAL_TRENDS,
+      trends: allTrends,
       warnings: scopedWarnings,
       ingestedCount: store.ingestedDatasets.length,
+      includeSwot,
+      includePest,
     });
 
     appendAuditLogToStore(store, {
@@ -54,7 +94,7 @@ export async function POST(req: Request) {
       action: 'AI_ANALYZE',
       target: topic,
       severity: 'INFO',
-      details: `完成地端零外洩 AI 自動化統計診斷（範圍：${report.scopeLabel}；異常系所：${report.statisticalHighlights.topAnomalyDept}）`,
+      details: `完成地端零外洩 AI 自動化統計診斷（真實資料範圍：${report.scopeLabel}；SWOT=${includeSwot}、PEST=${includePest}；異常系所：${report.statisticalHighlights.topAnomalyDept}）`,
     });
     await saveStore(store);
 

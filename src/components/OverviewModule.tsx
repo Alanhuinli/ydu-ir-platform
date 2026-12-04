@@ -9,8 +9,10 @@ interface OverviewModuleProps {
   prevYearDepartments: DepartmentMetric[];
   annualTrends: AcademicYearTrend[];
   rlsScope: string;
-  selectedYear: number;
+  selectedYear: number | null;
   periodTag?: string;
+  canIngest: boolean;
+  onGoToIngest: () => void;
   onSelectYear: (y: number) => void;
   selectedCollege: string;
   onSelectCollege: (c: string) => void;
@@ -38,13 +40,15 @@ export const OverviewModule: React.FC<OverviewModuleProps> = ({
   rlsScope,
   selectedYear,
   periodTag,
+  canIngest,
+  onGoToIngest,
   onSelectYear,
   selectedCollege,
   onSelectCollege,
   selectedDepartment,
   onSelectDepartment,
 }) => {
-  const activePeriodBadge = periodTag || `${selectedYear}學年`;
+  const activePeriodBadge = periodTag || (selectedYear ? `${selectedYear}學年` : '待匯入');
   const collegeScopedDepts = useMemo(() => {
     if (selectedCollege === '全部學院') return departments;
     return departments.filter((d) => d.college === selectedCollege);
@@ -160,18 +164,20 @@ export const OverviewModule: React.FC<OverviewModuleProps> = ({
           lineStyle: { width: 2.5, color: '#D97706' },
           itemStyle: { color: '#D97706' },
           data: annualTrends.map((t) => t.registrationRate),
-          markLine: {
-            silent: true,
-            symbol: 'none',
-            lineStyle: { color: '#0F766E', type: 'dashed', width: 1.6 },
-            label: {
-              formatter: `已選 ${selectedYear} 學年`,
-              color: '#0F766E',
-              fontSize: 10.5,
-              fontWeight: 'bold',
-            },
-            data: [{ xAxis: `${selectedYear}學年\n(${currentYearTrend.adYear})` }],
-          },
+          markLine: currentYearTrend
+            ? {
+                silent: true,
+                symbol: 'none',
+                lineStyle: { color: '#0F766E', type: 'dashed', width: 1.6 },
+                label: {
+                  formatter: `已選 ${selectedYear} 學年`,
+                  color: '#0F766E',
+                  fontSize: 10.5,
+                  fontWeight: 'bold',
+                },
+                data: [{ xAxis: `${selectedYear}學年\n(${currentYearTrend.adYear})` }],
+              }
+            : undefined,
         },
         {
           name: '日間就學穩定率 (%)',
@@ -351,8 +357,43 @@ export const OverviewModule: React.FC<OverviewModuleProps> = ({
   const dDrop = formatDelta(kpi.totalDrop, prevKpi ? prevKpi.totalDrop : null, ' 人', true);
   const dEmp = formatDelta(kpi.avgEmp, prevKpi ? prevKpi.avgEmp : null, '%');
 
+  if (departments.length === 0) {
+    return (
+      <div className="ir-card p-10 text-center space-y-4 border-2 border-dashed border-slate-300 bg-white">
+        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-extrabold">
+          ✓ 純真實校務資料驅動模式（已全面移除示範假資料）
+        </div>
+        <h3 className="text-lg font-extrabold text-slate-900">
+          {selectedYear
+            ? `「${activePeriodBadge}」尚無已匯入之真實系所校務核心統計資料`
+            : '系統尚無已匯入之真實校務資料'}
+        </h3>
+        <p className="text-xs text-slate-600 max-w-xl mx-auto leading-relaxed">
+          為確保校務決策與教育部評鑑數據 100% 正確無誤，本平台已移除所有虛構示範數值。請由授權人員至「<b>多源資料蒐集 (PDPA)</b>」下載官方空白 CSV 範本，填入校內真實各系所統計後匯入，全站 Power BI 圖表與 6 大 KPI 卡片將立即自動生成。
+        </p>
+        {canIngest && (
+          <button
+            type="button"
+            onClick={onGoToIngest}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-extrabold shadow-sm cursor-pointer transition-colors"
+          >
+            前往「多源資料蒐集 (PDPA)」匯入真實 CSV 資料
+          </button>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full">
+          ✓ 真實匯入資料驅動｜目前呈現 {activePeriodBadge} 實測 {visibleDepts.length} 個系所（零示範假資料）
+        </span>
+        <span className="text-[11px] text-slate-500">
+          權限範圍：{rlsScope}
+        </span>
+      </div>
       {/* 6 Top-Bordered Power BI Executive KPI Cards with YoY Deltas */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5">
         <div className="ir-card border-t-4 border-t-[#1E3A8A] p-4">
@@ -401,7 +442,9 @@ export const OverviewModule: React.FC<OverviewModuleProps> = ({
           <div className="text-xs font-medium text-slate-500">畢業就業／產學經費</div>
           <div className="text-2xl font-extrabold text-purple-700 mt-1">{kpi.avgEmp.toFixed(1)}%</div>
           <div className="text-[11px] text-slate-500 mt-1">
-            {selectedYear} 產學 {currentYearTrend.researchProjects} 件 / {currentYearTrend.industryFundingMillion}M ·{' '}
+            {currentYearTrend && currentYearTrend.researchProjects > 0
+              ? `${selectedYear} 產學 ${currentYearTrend.researchProjects} 件 / ${currentYearTrend.industryFundingMillion}M · `
+              : ''}
             <span className={dEmp.tone}>{dEmp.text}</span>
           </div>
         </div>

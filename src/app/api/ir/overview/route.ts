@@ -2,13 +2,7 @@ import { NextResponse } from 'next/server';
 import { getActiveSessionContext } from '@/lib/authServer';
 import { formatKProtectedCount } from '@/lib/security';
 import { getMergedAnnualTrends, resolveUserPermissions, toSafeUser } from '@/lib/store';
-import {
-  YDU_DEPARTMENTS,
-  YDU_EARLY_WARNINGS,
-  YDU_META,
-  YDU_RETENTION_REASONS,
-  YDU_STUDENT_ORIGINS,
-} from '@/lib/yduData';
+import { YDU_META } from '@/lib/yduData';
 
 export async function GET(req: Request) {
   const ctx = await getActiveSessionContext();
@@ -30,31 +24,40 @@ export async function GET(req: Request) {
   const effectiveCollegeScope = previewTarget ? previewTarget.collegeScope : ctx.collegeScope;
   const effectivePermissions = previewTarget ? resolveUserPermissions(previewTarget) : ctx.permissions;
 
-  const scopedDepartments = effectiveCollegeScope
-    ? YDU_DEPARTMENTS.filter((d) => d.college === effectiveCollegeScope)
-    : YDU_DEPARTMENTS;
-
-  const scopedWarnings = effectivePermissions.canViewEarlyWarningList
-    ? (effectiveCollegeScope
-        ? YDU_EARLY_WARNINGS.filter((w) => w.college === effectiveCollegeScope)
-        : YDU_EARLY_WARNINGS)
-    : [];
-
-  const departmentsWithProtection = scopedDepartments.map((d) => ({
+  // Strictly real uploaded snapshots only (zero demo/simulated records)
+  const scopedDepartments = (effectiveCollegeScope
+    ? store.departmentSnapshots.filter((d) => d.college === effectiveCollegeScope)
+    : store.departmentSnapshots
+  ).map((d) => ({
     ...d,
     suspensionDisplay: formatKProtectedCount(d.suspensionCount, k),
     dropoutDisplay: formatKProtectedCount(d.dropoutCount, k),
   }));
 
+  const scopedWarnings = effectivePermissions.canViewEarlyWarningList
+    ? effectiveCollegeScope
+      ? store.earlyWarningSnapshots.filter((w) => w.college === effectiveCollegeScope)
+      : store.earlyWarningSnapshots
+    : [];
+
+  const annualTrends = getMergedAnnualTrends(store);
+  const hasRealData =
+    store.departmentSnapshots.length > 0 ||
+    store.retentionReasonSnapshots.length > 0 ||
+    store.originSnapshots.length > 0 ||
+    store.earlyWarningSnapshots.length > 0 ||
+    annualTrends.length > 0;
+
   return NextResponse.json({
     meta: YDU_META,
     rlsScope: effectiveCollegeScope || '全校（三大學院・10 系所）',
     pdpaPolicy: store.pdpaPolicy,
-    departments: departmentsWithProtection,
-    annualTrends: getMergedAnnualTrends(store),
-    retentionReasons: YDU_RETENTION_REASONS,
-    studentOrigins: YDU_STUDENT_ORIGINS,
-    earlyWarnings: scopedWarnings,
+    hasRealData,
+    departmentSnapshots: scopedDepartments,
+    annualTrends,
+    retentionReasonSnapshots: store.retentionReasonSnapshots,
+    originSnapshots: store.originSnapshots,
+    earlyWarningSnapshots: scopedWarnings,
     earlyWarningBlocked: !effectivePermissions.canViewEarlyWarningList,
     ingestedDatasets: store.ingestedDatasets,
     previewUser: previewTarget ? toSafeUser(previewTarget) : null,
