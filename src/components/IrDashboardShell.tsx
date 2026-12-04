@@ -139,10 +139,21 @@ export const IrDashboardShell: React.FC = () => {
           ...dataJson.earlyWarningSnapshots.map((w) => w.academicYear),
         ])
       ).sort((a, b) => a - b);
+      const yearsWithDepts = Array.from(
+        new Set(dataJson.departmentSnapshots.map((d) => d.academicYear))
+      ).sort((a, b) => a - b);
+      const bestDefaultYear =
+        yearsWithDepts.length > 0
+          ? yearsWithDepts[yearsWithDepts.length - 1]
+          : allYears.length > 0
+          ? allYears[allYears.length - 1]
+          : null;
       if (preferredYear && allYears.includes(preferredYear)) {
         setSelectedYear(preferredYear);
-      } else if (allYears.length > 0) {
-        setSelectedYear((prev) => (prev && allYears.includes(prev) ? prev : allYears[allYears.length - 1]));
+      } else if (bestDefaultYear !== null) {
+        setSelectedYear((prev) =>
+          prev && yearsWithDepts.includes(prev) ? prev : bestDefaultYear
+        );
       } else {
         setSelectedYear(null);
       }

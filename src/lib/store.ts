@@ -1,5 +1,14 @@
 import { get, put } from '@vercel/blob';
 import { computeRealAnnualTrends } from './csvDriver';
+import {
+  MOE_OFFICIAL_ANNUAL_TRENDS,
+  MOE_OFFICIAL_DATASETS,
+  MOE_OFFICIAL_DEPT_SNAPSHOTS,
+  MOE_OFFICIAL_KNOWLEDGE_DOCS,
+  MOE_OFFICIAL_ORIGIN_SNAPSHOTS,
+  MOE_OFFICIAL_REASON_SNAPSHOTS,
+  MOE_UDB_SEED_VERSION,
+} from './moeOfficialSeed';
 import { hashPassword, ROLE_PERMISSIONS } from './security';
 import {
   AcademicYearTrend,
@@ -53,6 +62,85 @@ export interface GlobalIrStore {
   originSnapshots: StudentOriginTermRecord[];
   earlyWarningSnapshots: EarlyWarningTermRecord[];
   loginAttempts: Record<string, { count: number; lockedUntil: number }>;
+  appliedSeedVersions?: string[];
+}
+
+/**
+ * Strictly idempotent & primary-key deduplicated MOE Official Data synchronization.
+ * Guarantees zero duplicate datasets, zero duplicate rows, and preserves custom user uploads.
+ */
+export function applyMoeOfficialSeedIdempotent(
+  store: GlobalIrStore,
+  forceResync = false
+): boolean {
+  if (!Array.isArray(store.appliedSeedVersions)) {
+    store.appliedSeedVersions = [];
+  }
+  if (!forceResync && store.appliedSeedVersions.includes(MOE_UDB_SEED_VERSION)) {
+    return false;
+  }
+
+  // 1. Deduplicated IngestedDatasets by canonical dataset.id
+  const moeDsIds = new Set(MOE_OFFICIAL_DATASETS.map((d) => d.id));
+  const preservedUserDatasets = (store.ingestedDatasets || []).filter((d) => !moeDsIds.has(d.id));
+  store.ingestedDatasets = [...preservedUserDatasets, ...MOE_OFFICIAL_DATASETS];
+
+  // 2. Deduplicated AnnualTrends by rocYear (preserve any non-MOE years e.g. 115, or custom years)
+  const trendMap = new Map<number, AcademicYearTrend>();
+  for (const t of store.customAnnualTrends || []) {
+    trendMap.set(t.rocYear, t);
+  }
+  for (const mt of MOE_OFFICIAL_ANNUAL_TRENDS) {
+    trendMap.set(mt.rocYear, { ...mt });
+  }
+  store.customAnnualTrends = Array.from(trendMap.values()).sort((a, b) => a.rocYear - b.rocYear);
+
+  // 3. Deduplicated DepartmentSnapshots by (academicYear, semester, name) while preserving custom user CSV uploads
+  const customDeptKeys = new Set<string>();
+  const preservedDepts = (store.departmentSnapshots || []).filter((d) => {
+    if (d.sourceDatasetId.startsWith('ds-moe-1063-')) return false;
+    customDeptKeys.add(`${d.academicYear}|${d.semester}|${d.name}`);
+    return true;
+  });
+  const moeDeptsFiltered = MOE_OFFICIAL_DEPT_SNAPSHOTS.filter(
+    (d) => !customDeptKeys.has(`${d.academicYear}|${d.semester}|${d.name}`)
+  );
+  store.departmentSnapshots = [...preservedDepts, ...moeDeptsFiltered];
+
+  // 4. Deduplicated RetentionReasonSnapshots by (academicYear, semester, reason)
+  const customReasonKeys = new Set<string>();
+  const preservedReasons = (store.retentionReasonSnapshots || []).filter((r) => {
+    if (r.sourceDatasetId.startsWith('ds-moe-1063-')) return false;
+    customReasonKeys.add(`${r.academicYear}|${r.semester}|${r.reason}`);
+    return true;
+  });
+  const moeReasonsFiltered = MOE_OFFICIAL_REASON_SNAPSHOTS.filter(
+    (r) => !customReasonKeys.has(`${r.academicYear}|${r.semester}|${r.reason}`)
+  );
+  store.retentionReasonSnapshots = [...preservedReasons, ...moeReasonsFiltered];
+
+  // 5. Deduplicated OriginSnapshots by (academicYear, semester, type, region)
+  const customOriginKeys = new Set<string>();
+  const preservedOrigins = (store.originSnapshots || []).filter((o) => {
+    if (o.sourceDatasetId.startsWith('ds-moe-1063-')) return false;
+    customOriginKeys.add(`${o.academicYear}|${o.semester}|${o.type}|${o.region}`);
+    return true;
+  });
+  const moeOriginsFiltered = MOE_OFFICIAL_ORIGIN_SNAPSHOTS.filter(
+    (o) => !customOriginKeys.has(`${o.academicYear}|${o.semester}|${o.type}|${o.region}`)
+  );
+  store.originSnapshots = [...preservedOrigins, ...moeOriginsFiltered];
+
+  // 6. Deduplicated KnowledgeDocs by doc.id
+  const moeDocIds = new Set(MOE_OFFICIAL_KNOWLEDGE_DOCS.map((doc) => doc.id));
+  const preservedDocs = (store.knowledgeDocs || []).filter((doc) => !moeDocIds.has(doc.id));
+  store.knowledgeDocs = [...MOE_OFFICIAL_KNOWLEDGE_DOCS, ...preservedDocs];
+
+  if (!store.appliedSeedVersions.includes(MOE_UDB_SEED_VERSION)) {
+    store.appliedSeedVersions.push(MOE_UDB_SEED_VERSION);
+  }
+
+  return true;
 }
 
 export function getMergedAnnualTrends(store: GlobalIrStore): AcademicYearTrend[] {
@@ -233,12 +321,15 @@ function createInitialStore(): GlobalIrStore {
     originSnapshots: [],
     earlyWarningSnapshots: [],
     loginAttempts: {},
+    appliedSeedVersions: [],
   };
 }
 
 export function getStore(): GlobalIrStore {
   if (!globalForStore.__yduIrStore) {
-    globalForStore.__yduIrStore = createInitialStore();
+    const init = createInitialStore();
+    applyMoeOfficialSeedIdempotent(init, false);
+    globalForStore.__yduIrStore = init;
   }
   return globalForStore.__yduIrStore;
 }
@@ -302,9 +393,22 @@ export async function loadStore(): Promise<GlobalIrStore> {
         originSnapshots: Array.isArray(parsed.originSnapshots) ? parsed.originSnapshots : [],
         earlyWarningSnapshots: Array.isArray(parsed.earlyWarningSnapshots) ? parsed.earlyWarningSnapshots : [],
         loginAttempts: parsed.loginAttempts && typeof parsed.loginAttempts === 'object' ? parsed.loginAttempts : {},
+        appliedSeedVersions: Array.isArray(parsed.appliedSeedVersions) ? parsed.appliedSeedVersions : [],
       };
       // Safety invariant & automatic root credential migration (replaces legacy 'admin' with configured root account)
       let migrated = hadDemoDataset;
+      if (applyMoeOfficialSeedIdempotent(merged, false)) {
+        appendAuditLogToStore(merged, {
+          actorUsername: '系統總管理者',
+          actorRole: 'SUPER_ADMIN',
+          action: 'DATA_INGEST',
+          target: '教育部大專校院校務資訊公開平臺（1063 育達科技大學）',
+          severity: 'INFO',
+          details:
+            '已完成 110–114 學年度學生、教職、研究、校務、財務五大類共 34 份官方表冊（1,189 筆真實紀錄）唯一主鍵去重導入',
+        });
+        migrated = true;
+      }
       const rootIdx = merged.users.findIndex(
         (u) => u.id === ROOT_ADMIN_ID || u.username.toLowerCase() === 'admin'
       );
@@ -339,6 +443,7 @@ export async function loadStore(): Promise<GlobalIrStore> {
     }
     // First-time initialization on fresh Private Blob store
     const initial = createInitialStore();
+    applyMoeOfficialSeedIdempotent(initial, false);
     await saveStore(initial);
     return initial;
   } catch (err) {

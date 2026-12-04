@@ -64,7 +64,16 @@ export const EnrollmentModule: React.FC<EnrollmentModuleProps> = ({
     };
   }, [studentOrigins]);
 
+  const hasInternalOutcomeSurvey = useMemo(
+    () => departments.some((d) => d.licensePassRate > 0 || d.employmentRate > 0),
+    [departments]
+  );
+
   const outcomeOption = useMemo(() => {
+    const s1Name = hasInternalOutcomeSurvey ? '專業證照取得率 (%)' : '新生註冊率 (%)';
+    const s2Name = hasInternalOutcomeSurvey ? '企業實習留任率 (%)' : '境外生占比 (%)';
+    const s3Name = hasInternalOutcomeSurvey ? '畢業就業／升學率 (%)' : '就學穩定率 (%)';
+
     return {
       tooltip: {
         trigger: 'axis',
@@ -82,17 +91,17 @@ export const EnrollmentModule: React.FC<EnrollmentModuleProps> = ({
       },
       yAxis: {
         type: 'value',
-        min: 50,
+        min: 0,
         max: 100,
         axisLabel: { fontSize: 11, color: '#64748B', formatter: '{value}%' },
         splitLine: { lineStyle: { color: '#F1F5F9', type: 'dashed' } },
       },
       series: [
         {
-          name: '專業證照取得率 (%)',
+          name: s1Name,
           type: 'bar',
           data: departments.map((d) => ({
-            value: d.licensePassRate,
+            value: hasInternalOutcomeSurvey ? d.licensePassRate : d.registrationRate,
             deptName: d.name,
             itemStyle: {
               color: '#2563EB',
@@ -102,10 +111,14 @@ export const EnrollmentModule: React.FC<EnrollmentModuleProps> = ({
           })),
         },
         {
-          name: '企業實習留任率 (%)',
+          name: s2Name,
           type: 'bar',
           data: departments.map((d) => ({
-            value: d.internshipRetentionRate,
+            value: hasInternalOutcomeSurvey
+              ? d.internshipRetentionRate
+              : d.enrolled > 0
+              ? Math.round((d.international / d.enrolled) * 1000) / 10
+              : 0,
             deptName: d.name,
             itemStyle: {
               color: '#0D9488',
@@ -115,16 +128,16 @@ export const EnrollmentModule: React.FC<EnrollmentModuleProps> = ({
           })),
         },
         {
-          name: '畢業就業／升學率 (%)',
+          name: s3Name,
           type: 'line',
           smooth: true,
           lineStyle: { width: 2.5, color: '#D97706' },
           itemStyle: { color: '#D97706' },
-          data: departments.map((d) => d.employmentRate),
+          data: departments.map((d) => (hasInternalOutcomeSurvey ? d.employmentRate : d.stabilityRate)),
         },
       ],
     };
-  }, [departments, selectedDepartment]);
+  }, [departments, selectedDepartment, hasInternalOutcomeSurvey]);
 
   const sortedDepts = useMemo(() => {
     return [...departments].sort((a, b) => b[sortBy] - a[sortBy]);
@@ -274,12 +287,20 @@ export const EnrollmentModule: React.FC<EnrollmentModuleProps> = ({
                   </td>
                   <td className="py-2 px-2">{d.stabilityRate}%</td>
                   <td className={`py-2 px-2 font-semibold ${d.dropoutRate >= 11 ? 'text-rose-600' : 'text-slate-700'}`}>
-                    {d.dropoutRate}%
+                    {d.dropoutRate > 0 ? `${d.dropoutRate}%` : '-'}
                   </td>
-                  <td className="py-2 px-2 text-blue-700 font-medium">{d.licensePassRate}%</td>
-                  <td className="py-2 px-2 text-teal-700">{d.internshipRetentionRate}%</td>
-                  <td className="py-2 px-2 font-bold text-emerald-700">{d.employmentRate}%</td>
-                    <td className="py-2 px-2 text-amber-700 font-semibold">{d.satisfactionScore} / 5</td>
+                  <td className="py-2 px-2 text-blue-700 font-medium">
+                    {d.licensePassRate > 0 ? `${d.licensePassRate}%` : '-'}
+                  </td>
+                  <td className="py-2 px-2 text-teal-700">
+                    {d.internshipRetentionRate > 0 ? `${d.internshipRetentionRate}%` : '-'}
+                  </td>
+                  <td className="py-2 px-2 font-bold text-emerald-700">
+                    {d.employmentRate > 0 ? `${d.employmentRate}%` : '-'}
+                  </td>
+                    <td className="py-2 px-2 text-amber-700 font-semibold">
+                      {d.satisfactionScore > 0 ? `${d.satisfactionScore} / 5` : d.studentFacultyRatio > 0 ? `生師比 ${d.studentFacultyRatio}` : '-'}
+                    </td>
                   </tr>
                 );
               })

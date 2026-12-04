@@ -262,17 +262,30 @@ export function computeRealAnnualTrends(
     const suspensionCount = chosen.reduce((s, d) => s + d.suspensionCount, 0);
     const dropoutCount = chosen.reduce((s, d) => s + d.dropoutCount, 0);
     const existing = byYear.get(yr);
+    const hasCustomDeptUpload = chosen.some((d) => !d.sourceDatasetId.startsWith('ds-moe-1063-'));
 
     byYear.set(yr, {
       rocYear: yr,
       adYear: String(yr + 1911),
       enrolled,
       international,
-      registrationRate,
-      dayStabilityRate,
+      registrationRate:
+        !hasCustomDeptUpload && existing && existing.registrationRate > 0
+          ? existing.registrationRate
+          : registrationRate,
+      dayStabilityRate:
+        !hasCustomDeptUpload && existing && existing.dayStabilityRate > 0
+          ? existing.dayStabilityRate
+          : dayStabilityRate,
       eveningStabilityRate: existing?.eveningStabilityRate ?? dayStabilityRate,
-      suspensionCount,
-      dropoutCount,
+      suspensionCount:
+        !hasCustomDeptUpload && existing && existing.suspensionCount > 0
+          ? existing.suspensionCount
+          : suspensionCount,
+      dropoutCount:
+        !hasCustomDeptUpload && existing && existing.dropoutCount > 0
+          ? existing.dropoutCount
+          : dropoutCount,
       researchProjects: existing?.researchProjects ?? 0,
       industryFundingMillion: existing?.industryFundingMillion ?? 0,
     });

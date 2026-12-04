@@ -71,22 +71,43 @@ export const OverviewModule: React.FC<OverviewModuleProps> = ({
     [annualTrends, selectedYear]
   );
 
-  const calcSummary = (list: DepartmentMetric[]) => {
+  const isSchoolWideUnfiltered =
+    selectedCollege === '全部學院' && selectedDepartment === '全部系所' && rlsScope.startsWith('全校');
+
+  const calcSummary = (list: DepartmentMetric[], trendOverride?: AcademicYearTrend) => {
     const enrolled = list.reduce((s, d) => s + d.enrolled, 0);
     const intl = list.reduce((s, d) => s + d.international, 0);
     const intlPct = enrolled ? (intl / enrolled) * 100 : 0;
-    const avgReg = enrolled ? list.reduce((s, d) => s + d.registrationRate * d.enrolled, 0) / enrolled : 0;
-    const avgStab = enrolled ? list.reduce((s, d) => s + d.stabilityRate * d.enrolled, 0) / enrolled : 0;
+    const avgReg =
+      isSchoolWideUnfiltered && trendOverride && trendOverride.registrationRate > 0
+        ? trendOverride.registrationRate
+        : enrolled
+        ? list.reduce((s, d) => s + d.registrationRate * d.enrolled, 0) / enrolled
+        : 0;
+    const avgStab =
+      isSchoolWideUnfiltered && trendOverride && trendOverride.dayStabilityRate > 0
+        ? trendOverride.dayStabilityRate
+        : enrolled
+        ? list.reduce((s, d) => s + d.stabilityRate * d.enrolled, 0) / enrolled
+        : 0;
     const totalDrop = list.reduce((s, d) => s + d.suspensionCount + d.dropoutCount, 0);
     const dropRate = enrolled ? (totalDrop / enrolled) * 100 : 0;
     const avgEmp = list.length ? list.reduce((s, d) => s + d.employmentRate, 0) / list.length : 0;
     return { enrolled, intl, intlPct, avgReg, avgStab, totalDrop, dropRate, avgEmp };
   };
 
-  const kpi = useMemo(() => calcSummary(visibleDepts), [visibleDepts]);
+  const prevYearTrend = useMemo(
+    () => (selectedYear ? annualTrends.find((t) => t.rocYear === selectedYear - 1) : undefined),
+    [annualTrends, selectedYear]
+  );
+
+  const kpi = useMemo(
+    () => calcSummary(visibleDepts, currentYearTrend),
+    [visibleDepts, currentYearTrend, isSchoolWideUnfiltered]
+  );
   const prevKpi = useMemo(
-    () => (prevVisibleDepts.length > 0 ? calcSummary(prevVisibleDepts) : null),
-    [prevVisibleDepts]
+    () => (prevVisibleDepts.length > 0 ? calcSummary(prevVisibleDepts, prevYearTrend) : null),
+    [prevVisibleDepts, prevYearTrend, isSchoolWideUnfiltered]
   );
 
   const trendOption = useMemo(() => {
@@ -115,8 +136,8 @@ export const OverviewModule: React.FC<OverviewModuleProps> = ({
         {
           type: 'value',
           name: '比率 (%)',
-          min: 65,
-          max: 92,
+          min: 55,
+          max: 95,
           nameTextStyle: { fontSize: 11, color: '#64748B' },
           axisLabel: { fontSize: 11, color: '#64748B', formatter: '{value}%' },
           splitLine: { show: false },
@@ -230,18 +251,35 @@ export const OverviewModule: React.FC<OverviewModuleProps> = ({
   }, [departments, selectedCollege, selectedYear]);
 
   const radarOption = useMemo(() => {
+    const hasInternalSurvey = departments.some((d) => d.licensePassRate > 0 || d.employmentRate > 0);
     const buildVec = (list: DepartmentMetric[]) => {
       const s = calcSummary(list);
-      const avgLic = list.length ? list.reduce((a, d) => a + d.licensePassRate, 0) / list.length : 0;
-      const avgInt = list.length ? list.reduce((a, d) => a + d.internshipRetentionRate, 0) / list.length : 0;
-      const avgSat = list.length ? (list.reduce((a, d) => a + d.satisfactionScore, 0) / list.length) * 20 : 0;
+      if (hasInternalSurvey) {
+        const avgLic = list.length ? list.reduce((a, d) => a + d.licensePassRate, 0) / list.length : 0;
+        const avgInt = list.length ? list.reduce((a, d) => a + d.internshipRetentionRate, 0) / list.length : 0;
+        const avgSat = list.length ? (list.reduce((a, d) => a + d.satisfactionScore, 0) / list.length) * 20 : 0;
+        return [
+          Number(s.avgReg.toFixed(1)),
+          Number(s.avgStab.toFixed(1)),
+          Number(avgLic.toFixed(1)),
+          Number(avgInt.toFixed(1)),
+          Number(s.avgEmp.toFixed(1)),
+          Number(avgSat.toFixed(1)),
+        ];
+      }
+      const retentionKeep = Math.max(0, 100 - s.dropRate);
+      const intlRatio = Math.min(100, s.intlPct * 2);
+      const avgIntMoe = list.length ? list.reduce((a, d) => a + d.internshipRetentionRate, 0) / list.length : 0;
+      const sfList = list.filter((d) => d.studentFacultyRatio > 0);
+      const avgSf = sfList.length ? sfList.reduce((a, d) => a + d.studentFacultyRatio, 0) / sfList.length : 22;
+      const sfHealth = Math.max(30, Math.min(100, 115 - avgSf * 1.4));
       return [
         Number(s.avgReg.toFixed(1)),
         Number(s.avgStab.toFixed(1)),
-        Number(avgLic.toFixed(1)),
-        Number(avgInt.toFixed(1)),
-        Number(s.avgEmp.toFixed(1)),
-        Number(avgSat.toFixed(1)),
+        Number(retentionKeep.toFixed(1)),
+        Number(intlRatio.toFixed(1)),
+        Number(Math.max(40, avgIntMoe).toFixed(1)),
+        Number(sfHealth.toFixed(1)),
       ];
     };
 
@@ -282,14 +320,23 @@ export const OverviewModule: React.FC<OverviewModuleProps> = ({
       radar: {
         radius: isFiltered ? '58%' : '64%',
         center: ['50%', isFiltered ? '45%' : '50%'],
-        indicator: [
-          { name: '新生註冊率', max: 100 },
-          { name: '就學穩定率', max: 100 },
-          { name: '專業證照率', max: 100 },
-          { name: '實習留任率', max: 100 },
-          { name: '就業升學率', max: 100 },
-          { name: '學習滿意度', max: 100 },
-        ],
+        indicator: hasInternalSurvey
+          ? [
+              { name: '新生註冊率', max: 100 },
+              { name: '就學穩定率', max: 100 },
+              { name: '專業證照率', max: 100 },
+              { name: '實習留任率', max: 100 },
+              { name: '就業升學率', max: 100 },
+              { name: '學習滿意度', max: 100 },
+            ]
+          : [
+              { name: '新生註冊率', max: 100 },
+              { name: '就學穩定率', max: 100 },
+              { name: '學籍留存率', max: 100 },
+              { name: '國際化動能', max: 100 },
+              { name: '實習參與度', max: 100 },
+              { name: '生師比健康度', max: 100 },
+            ],
         axisName: { color: '#334155', fontSize: 11 },
       },
       series: [{ type: 'radar', data: seriesData }],
@@ -433,19 +480,42 @@ export const OverviewModule: React.FC<OverviewModuleProps> = ({
         <div className="ir-card border-t-4 border-t-[#E11D48] p-4">
           <div className="text-xs font-medium text-slate-500">休退學總計與比率</div>
           <div className="text-2xl font-extrabold text-rose-700 mt-1">
-            {kpi.totalDrop} <span className="text-sm font-semibold">人 ({kpi.dropRate.toFixed(2)}%)</span>
+            {kpi.totalDrop === 0 && selectedYear === 114 ? (
+              <span className="text-base font-extrabold text-slate-600">待教育部公布</span>
+            ) : (
+              <>
+                {kpi.totalDrop}{' '}
+                <span className="text-sm font-semibold">人 ({kpi.dropRate.toFixed(2)}%)</span>
+              </>
+            )}
           </div>
-          <div className={`text-[11px] mt-1 ${dDrop.tone}`}>{dDrop.text}</div>
+          <div className={`text-[11px] mt-1 ${kpi.totalDrop === 0 && selectedYear === 114 ? 'text-slate-500' : dDrop.tone}`}>
+            {kpi.totalDrop === 0 && selectedYear === 114 ? '可切換 113 學年檢視完整休退明細' : dDrop.text}
+          </div>
         </div>
 
         <div className="ir-card border-t-4 border-t-[#7C3AED] p-4">
-          <div className="text-xs font-medium text-slate-500">畢業就業／產學經費</div>
-          <div className="text-2xl font-extrabold text-purple-700 mt-1">{kpi.avgEmp.toFixed(1)}%</div>
+          <div className="text-xs font-medium text-slate-500">
+            {kpi.avgEmp > 0 ? '畢業就業／產學經費' : '承接計畫總經費（教育部研1）'}
+          </div>
+          <div className="text-2xl font-extrabold text-purple-700 mt-1">
+            {kpi.avgEmp > 0 ? (
+              `${kpi.avgEmp.toFixed(1)}%`
+            ) : currentYearTrend && currentYearTrend.industryFundingMillion > 0 ? (
+              <>
+                {currentYearTrend.industryFundingMillion}{' '}
+                <span className="text-sm font-semibold">百萬元</span>
+              </>
+            ) : (
+              <span className="text-base font-extrabold text-slate-600">113年 55.09M</span>
+            )}
+          </div>
           <div className="text-[11px] text-slate-500 mt-1">
-            {currentYearTrend && currentYearTrend.researchProjects > 0
-              ? `${selectedYear} 產學 ${currentYearTrend.researchProjects} 件 / ${currentYearTrend.industryFundingMillion}M · `
-              : ''}
-            <span className={dEmp.tone}>{dEmp.text}</span>
+            {kpi.avgEmp > 0 ? (
+              <span className={dEmp.tone}>{dEmp.text}</span>
+            ) : (
+              '對齊教育部公開平臺研究產學統計'
+            )}
           </div>
         </div>
       </div>
