@@ -9,6 +9,13 @@ import {
   MOE_OFFICIAL_REASON_SNAPSHOTS,
   MOE_UDB_SEED_VERSION,
 } from './moeOfficialSeed';
+import {
+  QLIK_HISTORICAL_TRENDS,
+  QLIK_OFFICIAL_DATASETS,
+  QLIK_OFFICIAL_KNOWLEDGE_DOCS,
+  QLIK_ORIGIN_SNAPSHOTS,
+  QLIK_YDU_SEED_VERSION,
+} from './qlikOfficialSeed';
 import { hashPassword, ROLE_PERMISSIONS } from './security';
 import {
   AcademicYearTrend,
@@ -138,6 +145,60 @@ export function applyMoeOfficialSeedIdempotent(
 
   if (!store.appliedSeedVersions.includes(MOE_UDB_SEED_VERSION)) {
     store.appliedSeedVersions.push(MOE_UDB_SEED_VERSION);
+  }
+
+  return true;
+}
+
+/**
+ * Strictly idempotent & primary-key deduplicated Legacy QlikView (bi.ydu.edu.tw) migration seed.
+ * Never overwrites MOE 110–114 years and prevents duplicate rows across restarts.
+ */
+export function applyQlikOfficialSeedIdempotent(
+  store: GlobalIrStore,
+  forceResync = false
+): boolean {
+  if (!Array.isArray(store.appliedSeedVersions)) {
+    store.appliedSeedVersions = [];
+  }
+  if (!forceResync && store.appliedSeedVersions.includes(QLIK_YDU_SEED_VERSION)) {
+    return false;
+  }
+
+  // 1. Deduplicated QlikView IngestedDatasets by canonical dataset.id ('ds-qv-ydu-*')
+  const qvDsIds = new Set(QLIK_OFFICIAL_DATASETS.map((d) => d.id));
+  const preservedDatasets = (store.ingestedDatasets || []).filter((d) => !qvDsIds.has(d.id));
+  store.ingestedDatasets = [...preservedDatasets, ...QLIK_OFFICIAL_DATASETS];
+
+  // 2. Non-overlapping historical AnnualTrends (104, 109) — only insert if rocYear not already present
+  const trendMap = new Map<number, AcademicYearTrend>();
+  for (const qt of QLIK_HISTORICAL_TRENDS) {
+    trendMap.set(qt.rocYear, { ...qt });
+  }
+  for (const existing of store.customAnnualTrends || []) {
+    trendMap.set(existing.rocYear, existing);
+  }
+  store.customAnnualTrends = Array.from(trendMap.values()).sort((a, b) => a.rocYear - b.rocYear);
+
+  // 3. Deduplicated 109 OriginSnapshots by (academicYear, semester, type, region)
+  const existingOriginKeys = new Set<string>();
+  const preservedOrigins = (store.originSnapshots || []).filter((o) => {
+    if (o.sourceDatasetId.startsWith('ds-qv-ydu-')) return false;
+    existingOriginKeys.add(`${o.academicYear}|${o.semester}|${o.type}|${o.region}`);
+    return true;
+  });
+  const qvOriginsFiltered = QLIK_ORIGIN_SNAPSHOTS.filter(
+    (o) => !existingOriginKeys.has(`${o.academicYear}|${o.semester}|${o.type}|${o.region}`)
+  );
+  store.originSnapshots = [...preservedOrigins, ...qvOriginsFiltered];
+
+  // 4. Deduplicated QlikView KnowledgeDocs by doc.id ('kb-qv-ydu-*')
+  const qvDocIds = new Set(QLIK_OFFICIAL_KNOWLEDGE_DOCS.map((doc) => doc.id));
+  const preservedDocs = (store.knowledgeDocs || []).filter((doc) => !qvDocIds.has(doc.id));
+  store.knowledgeDocs = [...QLIK_OFFICIAL_KNOWLEDGE_DOCS, ...preservedDocs];
+
+  if (!store.appliedSeedVersions.includes(QLIK_YDU_SEED_VERSION)) {
+    store.appliedSeedVersions.push(QLIK_YDU_SEED_VERSION);
   }
 
   return true;
@@ -329,6 +390,7 @@ export function getStore(): GlobalIrStore {
   if (!globalForStore.__yduIrStore) {
     const init = createInitialStore();
     applyMoeOfficialSeedIdempotent(init, false);
+    applyQlikOfficialSeedIdempotent(init, false);
     globalForStore.__yduIrStore = init;
   }
   return globalForStore.__yduIrStore;
@@ -409,6 +471,18 @@ export async function loadStore(): Promise<GlobalIrStore> {
         });
         migrated = true;
       }
+      if (applyQlikOfficialSeedIdempotent(merged, false)) {
+        appendAuditLogToStore(merged, {
+          actorUsername: '系統總管理者',
+          actorRole: 'SUPER_ADMIN',
+          action: 'DATA_INGEST',
+          target: '舊版 QlikView 校務分析系統（bi.ydu.edu.tw）',
+          severity: 'INFO',
+          details:
+            '已完成歷年入學管道、戶籍居住縣市、重點畢業高中職排行榜及 104／109 學年度基準數據唯一主鍵去重移轉',
+        });
+        migrated = true;
+      }
       const rootIdx = merged.users.findIndex(
         (u) => u.id === ROOT_ADMIN_ID || u.username.toLowerCase() === 'admin'
       );
@@ -444,6 +518,7 @@ export async function loadStore(): Promise<GlobalIrStore> {
     // First-time initialization on fresh Private Blob store
     const initial = createInitialStore();
     applyMoeOfficialSeedIdempotent(initial, false);
+    applyQlikOfficialSeedIdempotent(initial, false);
     await saveStore(initial);
     return initial;
   } catch (err) {
