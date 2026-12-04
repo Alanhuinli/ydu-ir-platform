@@ -277,7 +277,7 @@ export const IrDashboardShell: React.FC = () => {
     <div className="min-h-screen bg-[#F4F6F9] pb-12">
       <div className="max-w-[1440px] mx-auto px-3 sm:px-5 pt-4 space-y-4">
         {/* Executive University Hero Banner */}
-        <header className="rounded-2xl bg-gradient-to-r from-[#0B1F3A] via-[#123656] to-[#0F6962] text-white p-5 sm:p-6 shadow-lg">
+        <header className="relative z-30 rounded-2xl bg-gradient-to-r from-[#0B1F3A] via-[#123656] to-[#0F6962] text-white p-5 sm:p-6 shadow-lg">
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
             <div className="flex items-start gap-3.5">
               <img
