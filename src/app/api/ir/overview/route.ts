@@ -60,6 +60,9 @@ export async function GET(req: Request) {
     earlyWarningSnapshots: scopedWarnings,
     earlyWarningBlocked: !effectivePermissions.canViewEarlyWarningList,
     ingestedDatasets: store.ingestedDatasets,
+    knowledgeDocs: (store.knowledgeDocs || []).filter(
+      (doc) => !effectiveCollegeScope || !doc.collegeScope || doc.collegeScope === effectiveCollegeScope
+    ),
     previewUser: previewTarget ? toSafeUser(previewTarget) : null,
   });
 }

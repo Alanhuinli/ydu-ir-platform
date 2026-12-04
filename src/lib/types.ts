@@ -69,7 +69,11 @@ export interface AuditLogEntry {
     | 'USER_UPDATED'
     | 'USER_DELETED'
     | 'POLICY_UPDATED'
-    | 'ACCESS_DENIED';
+    | 'ACCESS_DENIED'
+    | 'KNOWLEDGE_CREATED'
+    | 'KNOWLEDGE_UPDATED'
+    | 'KNOWLEDGE_DELETED'
+    | 'KNOWLEDGE_AI_SYNTHESIZE';
   target: string;
   severity: 'INFO' | 'WARNING' | 'CRITICAL';
   details: string;
@@ -225,4 +229,116 @@ export interface AiAnalysisReport {
   pest?: PestAnalysis;
   actionPlan: { horizon: '短期 (1–3個月)' | '中期 (1學期)' | '長期 (1–2學年)'; owner: string; action: string; kpi: string }[];
   privacyGuarantee: string;
+}
+
+// --- 站內檢索、校務知識管理中心與 AI 圖表／表單／摘要工作台型別 ---
+
+export type KnowledgeCategory =
+  | '校務規章與辦法'
+  | '校務評鑑與高教深耕'
+  | '會議紀錄與決議'
+  | 'IR 專題研究與摘要'
+  | 'SOP 作業與表單規範'
+  | 'ESG 永續與 USR'
+  | '其他校務知識';
+
+export interface KnowledgeDocument {
+  id: string;
+  title: string;
+  category: KnowledgeCategory;
+  unitName: string; // 發布／主責單位
+  collegeScope: string | null; // null = 全校可見; 否則受院級 RLS 保護
+  academicYear: number | null; // 關聯學年度 (e.g. 114)，null 為跨學年通則
+  tags: string[];
+  content: string; // Markdown / 純文字內容（已通過 PDPA 個資遮蔽）
+  structuredRows?: Record<string, string | number>[]; // 選填：附帶結構化表格資料（可供 AI 直接繪製圖表／表單）
+  sourceType: 'MANUAL' | 'FILE_IMPORT' | 'AI_SYNTHESIS';
+  pinned: boolean;
+  piiMaskedCount: number;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type SearchSourceKind =
+  | 'KNOWLEDGE_DOC'
+  | 'INGESTED_DATASET'
+  | 'DEPT_METRIC'
+  | 'RETENTION_ORIGIN_WARNING'
+  | 'MOE_BLUEPRINT';
+
+export interface UnifiedSearchHit {
+  id: string;
+  sourceKind: SearchSourceKind;
+  sourceLabel: string; // e.g., '校務知識庫' | '已匯入資料集' | '系所核心指標' | '休退/生源/預警' | '教育部表冊規範'
+  title: string;
+  category: string;
+  unitOrCollege: string;
+  academicYear: number | null;
+  semester?: SemesterCode;
+  tags: string[];
+  snippet: string;
+  fullText: string;
+  updatedAt: string;
+  pinned?: boolean;
+  score: number;
+  metrics?: Record<string, number>;
+  structuredRows?: Record<string, string | number>[];
+  datasetId?: string;
+  knowledgeDocId?: string;
+}
+
+export type AiChartType = 'bar' | 'line' | 'pie' | 'radar' | 'scatter' | 'hbar';
+export type AiFormMode = 'comparison_matrix' | 'action_tracking' | 'audit_checklist';
+
+export interface AiActionFormRow {
+  id: string;
+  itemTitle: string;
+  sourceRef: string;
+  currentMetricOrStatus: string;
+  ownerUnit: string;
+  recommendedAction: string;
+  dueDate: string;
+  status: '待處理' | '進行中' | '已完成';
+}
+
+export interface AiChecklistFormRow {
+  id: string;
+  checkItem: string;
+  evidenceSource: string;
+  keyIndicator: string;
+  compliance: '符合' | '待補強' | '觀察中';
+  note: string;
+}
+
+export interface AiSynthesisResult {
+  id: string;
+  generatedAt: string;
+  queryContext: string;
+  customPrompt: string;
+  hitCount: number;
+  privacyNote: string;
+  summary: {
+    headline: string;
+    executiveParagraph: string;
+    keyTakeaways: string[];
+    quantitativeHighlights: { label: string; value: string; detail: string }[];
+    recommendedNextSteps: string[];
+  };
+  chartData: {
+    recommendedChartType: AiChartType;
+    chartTitle: string;
+    chartSubtitle: string;
+    labelField: string;
+    availableLabelFields: string[];
+    numericFields: string[];
+    defaultSelectedMetrics: string[];
+    rows: Record<string, string | number>[];
+  };
+  forms: {
+    comparisonColumns: string[];
+    comparisonRows: Record<string, string | number>[];
+    actionTrackingRows: AiActionFormRow[];
+    checklistRows: AiChecklistFormRow[];
+  };
 }

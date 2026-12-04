@@ -8,6 +8,7 @@ interface EChartBoxProps {
   height?: number | string;
   className?: string;
   onChartClick?: (params: any) => void;
+  chartInstanceRef?: React.MutableRefObject<echarts.ECharts | null>;
 }
 
 export const EChartBox: React.FC<EChartBoxProps> = ({
@@ -15,6 +16,7 @@ export const EChartBox: React.FC<EChartBoxProps> = ({
   height = 320,
   className = '',
   onChartClick,
+  chartInstanceRef,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
@@ -25,6 +27,9 @@ export const EChartBox: React.FC<EChartBoxProps> = ({
     if (!containerRef.current) return;
     const chart = echarts.init(containerRef.current, undefined, { renderer: 'canvas' });
     chartRef.current = chart;
+    if (chartInstanceRef) {
+      chartInstanceRef.current = chart;
+    }
 
     chart.on('click', (params) => {
       if (clickRef.current) clickRef.current(params);
@@ -39,6 +44,9 @@ export const EChartBox: React.FC<EChartBoxProps> = ({
       ro.disconnect();
       chart.dispose();
       chartRef.current = null;
+      if (chartInstanceRef) {
+        chartInstanceRef.current = null;
+      }
     };
   }, []);
 

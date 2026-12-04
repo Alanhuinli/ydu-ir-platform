@@ -8,6 +8,8 @@ import {
   DepartmentTermRecord,
   EarlyWarningTermRecord,
   IngestedDataset,
+  KnowledgeCategory,
+  KnowledgeDocument,
   PdpaPolicy,
   RetentionReasonTermRecord,
   SafeUser,
@@ -44,6 +46,7 @@ export interface GlobalIrStore {
   pdpaPolicy: PdpaPolicy;
   auditLogs: AuditLogEntry[];
   ingestedDatasets: IngestedDataset[];
+  knowledgeDocs: KnowledgeDocument[];
   customAnnualTrends: AcademicYearTrend[];
   departmentSnapshots: DepartmentTermRecord[];
   retentionReasonSnapshots: RetentionReasonTermRecord[];
@@ -171,6 +174,59 @@ function createInitialStore(): GlobalIrStore {
     ],
     // Pure real-data mode: zero pre-seeded demo datasets or fake student/department rows
     ingestedDatasets: [],
+    knowledgeDocs: [
+      {
+        id: 'kb-sop-pdpa-01',
+        title: '育達科技大學 IR 平台多源資料提報與 PDPA 個資去識別化標準作業規範',
+        category: 'SOP 作業與表單規範',
+        unitName: '校務研究暨永續發展處',
+        collegeScope: null,
+        academicYear: 114,
+        tags: ['PDPA', '個資保護', '資料匯入', 'k-匿名', 'ISMS'],
+        content:
+          '一、依據台灣《個人資料保護法》與本校教育機構資安管理制度（ISMS），各行政及教學單位匯入校務資料時，系統自動執行五道去識別化防護：\n1. 學號強制轉換為單向鹽值 SHA-256 代碼（YDU-ANON-XXXX）。\n2. 學生姓名自動遮罩中間字元。\n3. 身分證字號、聯絡電話與個人信箱於入庫前自動剝離遮蔽。\n4. 統計細格人數若介於 1 至 k-1 人（預設 k=5），自動以「< 5」遮蔽防止間接識別。\n5. 諮商中心與健康中心資料嚴格僅提報人次彙總，禁止上傳晤談紀錄或病歷明文。',
+        sourceType: 'MANUAL',
+        pinned: true,
+        piiMaskedCount: 0,
+        createdBy: '系統總管理者',
+        createdAt: '2026-12-04 09:00:00',
+        updatedAt: '2026-12-04 09:00:00',
+      },
+      {
+        id: 'kb-moe-db-02',
+        title: '教育部技專校院校務基本資料庫（3月／10月）校內跨處室提報時程與檢核重點',
+        category: '校務評鑑與高教深耕',
+        unitName: '校務研究暨永續發展處',
+        collegeScope: null,
+        academicYear: 114,
+        tags: ['教育部校務基本資料庫', '註冊率', '就學穩定率', '生師比', '校務評鑑'],
+        content:
+          '一、每年 10 月 15 日（第1學期）與 3 月 15 日（第2學期）為教育部校務基本資料庫法定統計基準日。\n二、關鍵監理指標紅線檢核：\n- 全校及各學制新生註冊率：私校專案輔導警戒線為 60%，本校內控目標為穩定維持 75%–80% 以上。\n- 學士班就學穩定率：追蹤前一年入學新生至當學年仍在學比率，連動高教深耕計畫績效考核。\n- 全校及系所生師比、助理教授以上師資比：由人事室與教務處雙向勾稽後匯入 IR 平台存證。',
+        sourceType: 'MANUAL',
+        pinned: true,
+        piiMaskedCount: 0,
+        createdBy: '系統總管理者',
+        createdAt: '2026-12-04 09:10:00',
+        updatedAt: '2026-12-04 09:10:00',
+      },
+      {
+        id: 'kb-ret-care-03',
+        title: '休退學早期預警三級關懷輔導與跨處室資源轉介機制',
+        category: '校務規章與辦法',
+        unitName: '學生事務處',
+        collegeScope: null,
+        academicYear: 114,
+        tags: ['休退學預警', '留任輔導', '弱勢助學', '導師關懷', '新南向境外生'],
+        content:
+          '一、預警分級標準：\n- 高風險（風險分數 ≥ 75）：缺曠率超過 22% 或期中預警達 3 科以上，由導師於期中考後 2 週內完成一對一關懷訪談。\n- 中風險（風險分數 50–74）：缺曠率 12%–22% 或期中預警 2 科，啟動課業小老師與教學助理（TA）課後輔導。\n二、分類資源對接：\n- 經濟與超時工讀型：由學務處媒合高教深耕學習取代工讀助學金與校內有薪工讀。\n- 志趣不合型：由教務處協助修習跨院微學程或啟動大一彈性轉系綠色通道。\n- 境外生語言與生活適應型：由國際事務處安排華語文教學中心（TOCFL）加強班與芝蘭會館住宿生活輔導。',
+        sourceType: 'MANUAL',
+        pinned: false,
+        piiMaskedCount: 0,
+        createdBy: '系統總管理者',
+        createdAt: '2026-12-04 09:20:00',
+        updatedAt: '2026-12-04 09:20:00',
+      },
+    ],
     customAnnualTrends: [],
     departmentSnapshots: [],
     retentionReasonSnapshots: [],
@@ -224,11 +280,22 @@ export async function loadStore(): Promise<GlobalIrStore> {
           appliedToDashboardCount: typeof d.appliedToDashboardCount === 'number' ? d.appliedToDashboardCount : 0,
         }));
 
+      const cleanedKnowledgeDocs: KnowledgeDocument[] = Array.isArray(parsed.knowledgeDocs)
+        ? parsed.knowledgeDocs.map((doc) => ({
+            ...doc,
+            category: (doc.category as KnowledgeCategory) || '其他校務知識',
+            tags: Array.isArray(doc.tags) ? doc.tags : [],
+            pinned: Boolean(doc.pinned),
+            piiMaskedCount: typeof doc.piiMaskedCount === 'number' ? doc.piiMaskedCount : 0,
+          }))
+        : fallback.knowledgeDocs;
+
       const merged: GlobalIrStore = {
         users: Array.isArray(parsed.users) && parsed.users.length > 0 ? parsed.users : fallback.users,
         pdpaPolicy: parsed.pdpaPolicy ? { ...fallback.pdpaPolicy, ...parsed.pdpaPolicy } : fallback.pdpaPolicy,
         auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : fallback.auditLogs,
         ingestedDatasets: cleanedDatasets,
+        knowledgeDocs: cleanedKnowledgeDocs,
         customAnnualTrends: Array.isArray(parsed.customAnnualTrends) ? parsed.customAnnualTrends : [],
         departmentSnapshots: Array.isArray(parsed.departmentSnapshots) ? parsed.departmentSnapshots : [],
         retentionReasonSnapshots: Array.isArray(parsed.retentionReasonSnapshots) ? parsed.retentionReasonSnapshots : [],

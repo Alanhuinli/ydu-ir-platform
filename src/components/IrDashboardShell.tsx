@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   formatAcademicYearLabel,
   formatPeriodShortTag,
@@ -14,6 +14,7 @@ import {
   DepartmentTermRecord,
   EarlyWarningTermRecord,
   IngestedDataset,
+  KnowledgeDocument,
   PdpaPolicy,
   RetentionReasonTermRecord,
   RoleId,
@@ -28,6 +29,7 @@ import { EnrollmentModule } from './EnrollmentModule';
 import { DataIngestModule } from './DataIngestModule';
 import { AiAnalystModule } from './AiAnalystModule';
 import { AdminSecurityModule } from './AdminSecurityModule';
+import { KnowledgeHubModule } from './KnowledgeHubModule';
 import {
   BarChart3,
   AlertTriangle,
@@ -42,9 +44,10 @@ import {
   RotateCcw,
   Calendar,
   Filter,
+  Search,
 } from 'lucide-react';
 
-type TabId = 'overview' | 'retention' | 'enrollment' | 'ingest' | 'ai' | 'admin';
+type TabId = 'overview' | 'retention' | 'enrollment' | 'knowledge' | 'ingest' | 'ai' | 'admin';
 
 interface AuthState {
   user: {
@@ -84,6 +87,7 @@ interface OverviewPayload {
   earlyWarningSnapshots: EarlyWarningTermRecord[];
   earlyWarningBlocked: boolean;
   ingestedDatasets: IngestedDataset[];
+  knowledgeDocs?: KnowledgeDocument[];
   previewUser?: SafeUser | null;
 }
 
@@ -99,6 +103,20 @@ export const IrDashboardShell: React.FC = () => {
   const [switchMenuOpen, setSwitchMenuOpen] = useState(false);
   const [switchableUsers, setSwitchableUsers] = useState<SafeUser[]>([]);
   const [loadingSwitch, setLoadingSwitch] = useState(false);
+  const [globalSearchInput, setGlobalSearchInput] = useState('');
+  const [knowledgeQuerySeed, setKnowledgeQuerySeed] = useState('');
+  const globalSearchInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        globalSearchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const fetchOverview = useCallback(async (previewUserId?: string | null, preferredYear?: number) => {
     const url = previewUserId
@@ -250,6 +268,11 @@ export const IrDashboardShell: React.FC = () => {
     { id: 'overview', label: '校務研究總覽', icon: <BarChart3 className="w-4 h-4" /> },
     { id: 'retention', label: '休退學預警與留任', icon: <AlertTriangle className="w-4 h-4" /> },
     { id: 'enrollment', label: '招生生源與辦學成效', icon: <GraduationCap className="w-4 h-4" /> },
+    {
+      id: 'knowledge',
+      label: `站內檢索與知識庫 (${(payload.knowledgeDocs || []).length})`,
+      icon: <Search className="w-4 h-4" />,
+    },
     {
       id: 'ingest',
       label: '多源資料蒐集 (PDPA)',
@@ -505,16 +528,37 @@ export const IrDashboardShell: React.FC = () => {
               })}
             </div>
 
-            {hasCustomFilter && (activeTab === 'overview' || activeTab === 'retention' || activeTab === 'enrollment') && (
-              <button
-                type="button"
-                onClick={handleResetSlicers}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-bold transition-colors cursor-pointer"
+            <div className="flex flex-wrap items-center gap-2">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setKnowledgeQuerySeed(globalSearchInput.trim());
+                  setActiveTab('knowledge');
+                }}
+                className="relative flex items-center"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
-                重設全部篩選
-              </button>
-            )}
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 pointer-events-none" />
+                <input
+                  ref={globalSearchInputRef}
+                  type="search"
+                  value={globalSearchInput}
+                  onChange={(e) => setGlobalSearchInput(e.target.value)}
+                  placeholder="全站知識與數據檢索 (Ctrl+K)..."
+                  className="pl-8 pr-3 py-1.5 w-52 sm:w-60 text-xs border border-slate-300 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/25"
+                />
+              </form>
+
+              {hasCustomFilter && (activeTab === 'overview' || activeTab === 'retention' || activeTab === 'enrollment') && (
+                <button
+                  type="button"
+                  onClick={handleResetSlicers}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-bold transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  重設全部篩選
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Power BI Style Multi-Dimensional Slicer Dock */}
@@ -660,6 +704,24 @@ export const IrDashboardShell: React.FC = () => {
               onSelectDepartment={setSelectedDepartment}
               canIngest={effectivePermissions.canIngestData}
               onGoToIngest={() => setActiveTab('ingest')}
+            />
+          )}
+          {activeTab === 'knowledge' && (
+            <KnowledgeHubModule
+              initialQuery={knowledgeQuerySeed}
+              initialDocs={payload.knowledgeDocs || []}
+              rlsScope={payload.rlsScope}
+              userCollegeScope={previewUser ? previewUser.collegeScope : auth.user.collegeScope}
+              canManageKnowledge={
+                effectivePermissions.canIngestData ||
+                effectivePermissions.canRunAiDeepAnalysis ||
+                effectivePermissions.canManageUsersAndSecurity
+              }
+              canExport={effectivePermissions.canExportDeidentified}
+              previewUserId={previewUser?.id || null}
+              onKnowledgeMutated={async () => {
+                await fetchOverview(previewUser?.id || null, selectedYear ?? undefined);
+              }}
             />
           )}
           {activeTab === 'ingest' && (
