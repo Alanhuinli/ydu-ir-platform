@@ -154,25 +154,34 @@ export const IrDashboardShell: React.FC = () => {
         {/* Executive University Hero Banner */}
         <header className="rounded-2xl bg-gradient-to-r from-[#0B1F3A] via-[#123656] to-[#0F6962] text-white p-5 sm:p-6 shadow-lg">
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-            <div>
-              <div className="flex flex-wrap items-center gap-2 mb-2">
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-900 text-[11px] font-extrabold">
-                  育達科技大學 IR 2.0
-                </span>
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-300/40 text-emerald-100 text-[11px] font-semibold">
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  PDPA 個資去識別化 (k ≥ {auth.pdpaPolicy.kAnonymityThreshold})
-                </span>
-                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-white/15 border border-white/20 text-xs font-medium">
-                  {payload.meta.academicYear}
-                </span>
+            <div className="flex items-start gap-3.5">
+              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-white p-1.5 flex items-center justify-center shadow-md shrink-0 mt-0.5">
+                <img
+                  src="/ydu-logo.png"
+                  alt="育達科技大學校徽"
+                  className="w-full h-full object-contain"
+                />
               </div>
-              <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight">
-                {payload.meta.universityName}｜{payload.meta.systemName}
-              </h1>
-              <p className="text-xs text-teal-100/90 mt-1">
-                對齊教育部大專校院校務資訊公開平臺基準，整合多源資料安全匯入、休退學早期預警、地端零外洩 AI 自動分析與四級 RBAC／RLS 權限治理
-              </p>
+              <div>
+                <div className="flex flex-wrap items-center gap-2 mb-2">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-900 text-[11px] font-extrabold">
+                    育達科技大學 IR 2.0
+                  </span>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-300/40 text-emerald-100 text-[11px] font-semibold">
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    PDPA 個資去識別化 (k ≥ {auth.pdpaPolicy.kAnonymityThreshold})
+                  </span>
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-white/15 border border-white/20 text-xs font-medium">
+                    {payload.meta.academicYear}
+                  </span>
+                </div>
+                <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight">
+                  {payload.meta.universityName}｜{payload.meta.systemName}
+                </h1>
+                <p className="text-xs text-teal-100/90 mt-1">
+                  對齊教育部大專校院校務資訊公開平臺基準，整合多源資料安全匯入、休退學早期預警、地端零外洩 AI 自動分析與四級 RBAC／RLS 權限治理
+                </p>
+              </div>
             </div>
 
             {/* Active Authenticated User & Logout Box */}

@@ -47,8 +47,12 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({ onLoginSuccess }) => {
               全站權限控管・嚴格門禁模式
             </div>
             <div className="flex items-center gap-3 mb-3">
-              <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-rose-600 to-amber-500 flex items-center justify-center font-extrabold text-lg shadow-lg">
-                育達
+              <div className="w-12 h-12 rounded-xl bg-white p-1.5 flex items-center justify-center shadow-lg shrink-0">
+                <img
+                  src="/ydu-logo.png"
+                  alt="育達科技大學校徽"
+                  className="w-full h-full object-contain"
+                />
               </div>
               <div>
                 <h1 className="text-xl font-extrabold tracking-tight">育達科技大學</h1>
