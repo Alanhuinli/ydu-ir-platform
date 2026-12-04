@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from '@/lib/authServer';
-import { formatKProtectedCount, ROLE_PERMISSIONS } from '@/lib/security';
+import { getActiveSessionContext } from '@/lib/authServer';
+import { formatKProtectedCount } from '@/lib/security';
 import { getStore } from '@/lib/store';
 import {
   YDU_ANNUAL_TRENDS,
@@ -12,31 +12,24 @@ import {
 } from '@/lib/yduData';
 
 export async function GET() {
-  const session = getServerSession();
-  if (!session) {
-    return NextResponse.json({ error: '未登入或憑證已逾時，請重新登入' }, { status: 401 });
+  const ctx = getActiveSessionContext();
+  if (!ctx) {
+    return NextResponse.json({ error: '未登入或帳號授權已停用／逾時，請重新登入' }, { status: 401 });
   }
 
   const store = getStore();
-  const perms = ROLE_PERMISSIONS[session.role];
   const k = store.pdpaPolicy.kAnonymityThreshold;
 
-  // Row-Level Security (RLS): DEAN_CHAIR only receives departments & early warnings of their assigned college
-  const scopedDepartments = session.collegeScope
-    ? YDU_DEPARTMENTS.filter((d) => d.college === session.collegeScope)
+  const scopedDepartments = ctx.collegeScope
+    ? YDU_DEPARTMENTS.filter((d) => d.college === ctx.collegeScope)
     : YDU_DEPARTMENTS;
 
-  const scopedWarnings = perms.canViewEarlyWarningList
-    ? (session.collegeScope
-        ? YDU_EARLY_WARNINGS.filter((w) => w.college === session.collegeScope)
-        : YDU_EARLY_WARNINGS
-      ).map((w) => ({
-        ...w,
-        maskedName: store.pdpaPolicy.maskStudentNames ? w.maskedName : w.maskedName,
-      }))
+  const scopedWarnings = ctx.permissions.canViewEarlyWarningList
+    ? (ctx.collegeScope
+        ? YDU_EARLY_WARNINGS.filter((w) => w.college === ctx.collegeScope)
+        : YDU_EARLY_WARNINGS)
     : [];
 
-  // Apply k-anonymity formatting preview for small counts
   const departmentsWithProtection = scopedDepartments.map((d) => ({
     ...d,
     suspensionDisplay: formatKProtectedCount(d.suspensionCount, k),
@@ -45,14 +38,14 @@ export async function GET() {
 
   return NextResponse.json({
     meta: YDU_META,
-    rlsScope: session.collegeScope || '全校（三大學院・10 系所）',
+    rlsScope: ctx.collegeScope || '全校（三大學院・10 系所）',
     pdpaPolicy: store.pdpaPolicy,
     departments: departmentsWithProtection,
     annualTrends: YDU_ANNUAL_TRENDS,
     retentionReasons: YDU_RETENTION_REASONS,
     studentOrigins: YDU_STUDENT_ORIGINS,
     earlyWarnings: scopedWarnings,
-    earlyWarningBlocked: !perms.canViewEarlyWarningList,
+    earlyWarningBlocked: !ctx.permissions.canViewEarlyWarningList,
     ingestedDatasets: store.ingestedDatasets,
   });
 }

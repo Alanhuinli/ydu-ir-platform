@@ -1,5 +1,16 @@
-import { hashPassword } from './security';
-import { AuditLogEntry, IngestedDataset, PdpaPolicy, SafeUser, UserAccount } from './types';
+import { hashPassword, ROLE_PERMISSIONS } from './security';
+import { AuditLogEntry, IngestedDataset, PdpaPolicy, SafeUser, UserAccount, UserPermissions } from './types';
+
+export function resolveUserPermissions(u: UserAccount): UserPermissions {
+  const base = ROLE_PERMISSIONS[u.role];
+  if (!u.customPermissions) return { ...base };
+  return {
+    ...base,
+    ...u.customPermissions,
+    // Security invariant: only SUPER_ADMIN can manage users & security
+    canManageUsersAndSecurity: u.role === 'SUPER_ADMIN',
+  };
+}
 
 interface GlobalIrStore {
   users: UserAccount[];
@@ -24,6 +35,7 @@ function createInitialStore(): GlobalIrStore {
         collegeScope: null,
         active: true,
         mfaEnabled: true,
+        expiresAt: null,
         lastLogin: '2026-12-04 11:20:15',
         passwordHash: hashPassword('YduAdmin#2026', 'seed_salt_admin_01'),
       },
@@ -37,6 +49,7 @@ function createInitialStore(): GlobalIrStore {
         collegeScope: null,
         active: true,
         mfaEnabled: true,
+        expiresAt: '2027-07-31',
         lastLogin: '2026-12-04 10:42:08',
         passwordHash: hashPassword('YduAnalyst#2026', 'seed_salt_analyst_02'),
       },
@@ -50,6 +63,7 @@ function createInitialStore(): GlobalIrStore {
         collegeScope: '休閒創意學院',
         active: true,
         mfaEnabled: true,
+        expiresAt: '2027-07-31',
         lastLogin: '2026-12-04 09:15:44',
         passwordHash: hashPassword('YduDean#2026', 'seed_salt_dean_03'),
       },
@@ -63,6 +77,7 @@ function createInitialStore(): GlobalIrStore {
         collegeScope: null,
         active: true,
         mfaEnabled: false,
+        expiresAt: '2027-01-31',
         lastLogin: '2026-12-04 11:33:42',
         passwordHash: hashPassword('YduReader#2026', 'seed_salt_reader_04'),
       },
@@ -147,8 +162,11 @@ export function getStore(): GlobalIrStore {
 }
 
 export function toSafeUser(u: UserAccount): SafeUser {
-  const { passwordHash: _, ...safe } = u;
-  return safe;
+  const { passwordHash: _, customPermissions: __, ...rest } = u;
+  return {
+    ...rest,
+    permissions: resolveUserPermissions(u),
+  };
 }
 
 export function appendAuditLog(entry: Omit<AuditLogEntry, 'id' | 'timestamp'>): AuditLogEntry {

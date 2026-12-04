@@ -1,11 +1,10 @@
 import { NextResponse } from 'next/server';
 import {
-  ROLE_PERMISSIONS,
   SESSION_COOKIE_NAME,
   signSessionToken,
   verifyPassword,
 } from '@/lib/security';
-import { appendAuditLog, getStore, toSafeUser } from '@/lib/store';
+import { appendAuditLog, getStore, resolveUserPermissions, toSafeUser } from '@/lib/store';
 
 export async function POST(req: Request) {
   try {
@@ -29,7 +28,10 @@ export async function POST(req: Request) {
     }
 
     const user = store.users.find((u) => u.username.toLowerCase() === username);
-    if (!user || !user.active || !verifyPassword(password, user.passwordHash)) {
+    const isExpired =
+      user?.expiresAt && new Date(user.expiresAt + 'T23:59:59Z').getTime() < now;
+
+    if (!user || !user.active || isExpired || !verifyPassword(password, user.passwordHash)) {
       const prevCount = attempt ? attempt.count : 0;
       const nextCount = prevCount + 1;
       store.loginAttempts[username] = {
@@ -43,15 +45,23 @@ export async function POST(req: Request) {
         target: '/api/auth/login',
         severity: nextCount >= 3 ? 'CRITICAL' : 'WARNING',
         details: !user
-          ? '查無此帳號之登入嘗試'
+          ? '查無此授權帳號之登入嘗試'
           : !user.active
           ? '已停用帳號嘗試登入遭攔截'
+          : isExpired
+          ? `帳號授權已於 ${user.expiresAt} 屆期遭攔截`
           : `密碼驗證失敗（第 ${nextCount} 次）`,
       });
-      return NextResponse.json({ error: '帳號或密碼錯誤，或帳號已停用' }, { status: 401 });
+      return NextResponse.json(
+        {
+          error: isExpired
+            ? '您的帳號授權期限已屆期，請聯繫校務研究暨永續發展處總管理者展延授權'
+            : '帳號或密碼錯誤，或此帳號尚未取得總管理者授權',
+        },
+        { status: 401 }
+      );
     }
 
-    // Clear rate-limit counter & record login
     delete store.loginAttempts[username];
     user.lastLogin = new Date().toISOString().replace('T', ' ').slice(0, 19);
     const safeUser = toSafeUser(user);
@@ -63,12 +73,12 @@ export async function POST(req: Request) {
       action: 'LOGIN_SUCCESS',
       target: 'YDU IR Portal',
       severity: 'INFO',
-      details: `${safeUser.displayName} (${safeUser.role}) 通過 scrypt 密碼驗證並簽發 HttpOnly HMAC 會話憑證`,
+      details: `${safeUser.displayName} (${safeUser.role}) 通過 scrypt 驗證並簽發 HttpOnly HMAC 會話憑證`,
     });
 
     const res = NextResponse.json({
       user: safeUser,
-      permissions: ROLE_PERMISSIONS[safeUser.role],
+      permissions: resolveUserPermissions(user),
       pdpaPolicy: store.pdpaPolicy,
     });
     res.cookies.set(SESSION_COOKIE_NAME, token, {

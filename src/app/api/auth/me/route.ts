@@ -1,25 +1,24 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from '@/lib/authServer';
-import { ROLE_PERMISSIONS } from '@/lib/security';
+import { getActiveSessionContext } from '@/lib/authServer';
 import { getStore } from '@/lib/store';
 
 export async function GET() {
-  const session = getServerSession();
-  if (!session) {
+  const ctx = getActiveSessionContext();
+  if (!ctx) {
     return NextResponse.json({ authenticated: false }, { status: 401 });
   }
   const store = getStore();
   return NextResponse.json({
     authenticated: true,
     user: {
-      id: session.userId,
-      username: session.username,
-      displayName: session.displayName,
-      title: session.title,
-      role: session.role,
-      collegeScope: session.collegeScope,
+      id: ctx.session.userId,
+      username: ctx.session.username,
+      displayName: ctx.session.displayName,
+      title: ctx.session.title,
+      role: ctx.session.role,
+      collegeScope: ctx.collegeScope,
     },
-    permissions: ROLE_PERMISSIONS[session.role],
+    permissions: ctx.permissions,
     pdpaPolicy: store.pdpaPolicy,
   });
 }

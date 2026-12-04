@@ -1,26 +1,25 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from '@/lib/authServer';
-import { ROLE_PERMISSIONS, sanitizeDatasetWithPDPA } from '@/lib/security';
+import { getActiveSessionContext } from '@/lib/authServer';
+import { sanitizeDatasetWithPDPA } from '@/lib/security';
 import { appendAuditLog, getStore } from '@/lib/store';
 import { IngestedDataset } from '@/lib/types';
 
 export async function POST(req: Request) {
-  const session = getServerSession();
-  if (!session) {
+  const ctx = getActiveSessionContext();
+  if (!ctx) {
     return NextResponse.json({ error: '請先登入系統' }, { status: 401 });
   }
-  const perms = ROLE_PERMISSIONS[session.role];
-  if (!perms.canIngestData) {
+  if (!ctx.permissions.canIngestData) {
     appendAuditLog({
-      actorUsername: session.username,
-      actorRole: session.role,
+      actorUsername: ctx.session.username,
+      actorRole: ctx.session.role,
       action: 'ACCESS_DENIED',
       target: '/api/ir/ingest',
       severity: 'CRITICAL',
-      details: `角色 ${session.role} 嘗試上傳資料集遭 RBAC 權限防護攔截`,
+      details: `帳號 ${ctx.session.username} 無資料上傳授權遭 RBAC 攔截`,
     });
     return NextResponse.json(
-      { error: '權限不足：僅「系統最高管理員」與「校務研究分析師」可匯入新資料集' },
+      { error: '權限不足：此帳號未獲總管理者授予「多源資料蒐集上傳」權限' },
       { status: 403 }
     );
   }
@@ -42,7 +41,7 @@ export async function POST(req: Request) {
       id: `ds-${Date.now()}`,
       name,
       category,
-      uploadedBy: session.username,
+      uploadedBy: ctx.session.username,
       uploadedAt: new Date().toISOString().replace('T', ' ').slice(0, 19),
       rowCount: result.sanitizedRows.length,
       piiFieldsDetected: result.piiFieldsDetected,
@@ -54,8 +53,8 @@ export async function POST(req: Request) {
     store.ingestedDatasets.unshift(dataset);
 
     appendAuditLog({
-      actorUsername: session.username,
-      actorRole: session.role,
+      actorUsername: ctx.session.username,
+      actorRole: ctx.session.role,
       action: result.piiValuesMasked > 0 ? 'PII_MASKED' : 'DATA_INGEST',
       target: name,
       severity: result.piiValuesMasked > 0 ? 'WARNING' : 'INFO',

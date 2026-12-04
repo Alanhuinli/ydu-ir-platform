@@ -1,5 +1,14 @@
 export type RoleId = 'SUPER_ADMIN' | 'IR_ANALYST' | 'DEAN_CHAIR' | 'BI_READER';
 
+export interface UserPermissions {
+  canViewOverview: boolean;
+  canViewEarlyWarningList: boolean;
+  canIngestData: boolean;
+  canRunAiDeepAnalysis: boolean;
+  canExportDeidentified: boolean;
+  canManageUsersAndSecurity: boolean;
+}
+
 export interface UserAccount {
   id: string;
   username: string;
@@ -10,6 +19,8 @@ export interface UserAccount {
   collegeScope: string | null; // null = 全校; otherwise restricted to specific college (RLS)
   active: boolean;
   mfaEnabled: boolean;
+  expiresAt: string | null; // YYYY-MM-DD or null for permanent
+  customPermissions?: Partial<UserPermissions>;
   lastLogin: string;
   passwordHash: string;
 }
@@ -24,6 +35,8 @@ export interface SafeUser {
   collegeScope: string | null;
   active: boolean;
   mfaEnabled: boolean;
+  expiresAt: string | null;
+  permissions: UserPermissions;
   lastLogin: string;
 }
 

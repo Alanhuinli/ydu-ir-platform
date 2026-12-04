@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from '@/lib/authServer';
-import { ROLE_PERMISSIONS } from '@/lib/security';
+import { getActiveSessionContext } from '@/lib/authServer';
 import { appendAuditLog, getStore } from '@/lib/store';
 
 export async function GET() {
-  const session = getServerSession();
-  if (!session) return NextResponse.json({ error: '請先登入' }, { status: 401 });
-  if (!ROLE_PERMISSIONS[session.role].canManageUsersAndSecurity) {
+  const ctx = getActiveSessionContext();
+  if (!ctx) return NextResponse.json({ error: '請先登入或確認帳號授權狀態' }, { status: 401 });
+  const { session, permissions } = ctx;
+  if (!permissions.canManageUsersAndSecurity) {
     appendAuditLog({
       actorUsername: session.username,
       actorRole: session.role,
@@ -25,9 +25,10 @@ export async function GET() {
 }
 
 export async function PATCH(req: Request) {
-  const session = getServerSession();
-  if (!session) return NextResponse.json({ error: '請先登入' }, { status: 401 });
-  if (!ROLE_PERMISSIONS[session.role].canManageUsersAndSecurity) {
+  const ctx = getActiveSessionContext();
+  if (!ctx) return NextResponse.json({ error: '請先登入或確認帳號授權狀態' }, { status: 401 });
+  const { session, permissions } = ctx;
+  if (!permissions.canManageUsersAndSecurity) {
     return NextResponse.json({ error: '權限不足' }, { status: 403 });
   }
   try {
