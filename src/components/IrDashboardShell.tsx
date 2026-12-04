@@ -1,6 +1,12 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  formatAcademicYearLabel,
+  projectDepartmentsForYear,
+  projectOriginsForYear,
+  projectReasonsForYear,
+} from '@/lib/biModel';
 import {
   AcademicYearTrend,
   DepartmentMetric,
@@ -9,6 +15,7 @@ import {
   PdpaPolicy,
   RetentionReason,
   RoleId,
+  SafeUser,
 } from '@/lib/types';
 import { LoginPortal } from './LoginPortal';
 import { OverviewModule } from './OverviewModule';
@@ -26,6 +33,11 @@ import {
   ShieldCheck,
   LogOut,
   Lock,
+  ArrowLeftRight,
+  Eye,
+  RotateCcw,
+  Calendar,
+  Filter,
 } from 'lucide-react';
 
 type TabId = 'overview' | 'retention' | 'enrollment' | 'ingest' | 'ai' | 'admin';
@@ -67,6 +79,7 @@ interface OverviewPayload {
   earlyWarnings: EarlyWarningStudent[];
   earlyWarningBlocked: boolean;
   ingestedDatasets: IngestedDataset[];
+  previewUser?: SafeUser | null;
 }
 
 export const IrDashboardShell: React.FC = () => {
@@ -74,7 +87,25 @@ export const IrDashboardShell: React.FC = () => {
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [payload, setPayload] = useState<OverviewPayload | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>('overview');
+  const [selectedYear, setSelectedYear] = useState<number>(114);
   const [selectedCollege, setSelectedCollege] = useState<string>('全部學院');
+  const [selectedDepartment, setSelectedDepartment] = useState<string>('全部系所');
+  const [switchMenuOpen, setSwitchMenuOpen] = useState(false);
+  const [switchableUsers, setSwitchableUsers] = useState<SafeUser[]>([]);
+  const [loadingSwitch, setLoadingSwitch] = useState(false);
+
+  const fetchOverview = useCallback(async (previewUserId?: string | null) => {
+    const url = previewUserId
+      ? `/api/ir/overview?previewUserId=${encodeURIComponent(previewUserId)}`
+      : '/api/ir/overview';
+    const dataRes = await fetch(url, { cache: 'no-store' });
+    if (dataRes.ok) {
+      const dataJson = await dataRes.json();
+      setPayload(dataJson);
+      setSelectedCollege('全部學院');
+      setSelectedDepartment('全部系所');
+    }
+  }, []);
 
   const fetchSessionAndData = useCallback(async () => {
     setCheckingAuth(true);
@@ -87,28 +118,97 @@ export const IrDashboardShell: React.FC = () => {
       }
       const meJson = await meRes.json();
       setAuth(meJson);
-      setSelectedCollege('全部學院');
-
-      const dataRes = await fetch('/api/ir/overview', { cache: 'no-store' });
-      if (dataRes.ok) {
-        const dataJson = await dataRes.json();
-        setPayload(dataJson);
-      }
+      setSwitchMenuOpen(false);
+      await fetchOverview(null);
     } finally {
       setCheckingAuth(false);
     }
-  }, []);
+  }, [fetchOverview]);
 
   useEffect(() => {
     fetchSessionAndData();
   }, [fetchSessionAndData]);
 
+  const handleOpenSwitchMenu = async () => {
+    const nextOpen = !switchMenuOpen;
+    setSwitchMenuOpen(nextOpen);
+    if (nextOpen && auth?.permissions.canManageUsersAndSecurity) {
+      try {
+        const res = await fetch('/api/admin/users', { cache: 'no-store' });
+        if (res.ok) {
+          const json = await res.json();
+          setSwitchableUsers(
+            (json.users || []).filter((u: SafeUser) => u.id !== 'usr-admin-01' && u.active)
+          );
+        }
+      } catch {
+        // ignore transient network error
+      }
+    }
+  };
+
+  const handleSwitchView = async (targetUserId: string | null) => {
+    setLoadingSwitch(true);
+    setSwitchMenuOpen(false);
+    try {
+      await fetchOverview(targetUserId);
+      if (targetUserId && activeTab === 'admin') {
+        setActiveTab('overview');
+      }
+    } finally {
+      setLoadingSwitch(false);
+    }
+  };
+
   const handleLogout = async () => {
     await fetch('/api/auth/logout', { method: 'POST' });
     setAuth(null);
     setPayload(null);
+    setSwitchMenuOpen(false);
     setActiveTab('overview');
   };
+
+  const availableYears = useMemo(
+    () => (payload?.annualTrends || []).map((t) => t.rocYear),
+    [payload]
+  );
+
+  const isFullSchoolScope = useMemo(
+    () => (payload ? new Set(payload.departments.map((d) => d.college)).size >= 3 : false),
+    [payload]
+  );
+
+  const yearDepartments = useMemo(() => {
+    if (!payload) return [];
+    return projectDepartmentsForYear(
+      payload.departments,
+      selectedYear,
+      payload.annualTrends,
+      isFullSchoolScope
+    );
+  }, [payload, selectedYear, isFullSchoolScope]);
+
+  const prevYearDepartments = useMemo(() => {
+    if (!payload) return [];
+    const prevExists = payload.annualTrends.some((t) => t.rocYear === selectedYear - 1);
+    if (!prevExists) return [];
+    return projectDepartmentsForYear(
+      payload.departments,
+      selectedYear - 1,
+      payload.annualTrends,
+      isFullSchoolScope
+    );
+  }, [payload, selectedYear, isFullSchoolScope]);
+
+  const yearReasons = useMemo(() => {
+    if (!payload) return [];
+    return projectReasonsForYear(payload.retentionReasons, selectedYear, payload.annualTrends);
+  }, [payload, selectedYear]);
+
+  const yearOrigins = useMemo(() => {
+    if (!payload) return [];
+    return projectOriginsForYear(payload.studentOrigins, selectedYear, payload.annualTrends);
+  }, [payload, selectedYear]);
 
   if (checkingAuth) {
     return (
@@ -122,6 +222,12 @@ export const IrDashboardShell: React.FC = () => {
     return <LoginPortal onLoginSuccess={fetchSessionAndData} />;
   }
 
+  const previewUser = payload.previewUser || null;
+  const effectivePermissions = previewUser ? previewUser.permissions : auth.permissions;
+  const activeDisplayName = previewUser ? previewUser.displayName : auth.user.displayName;
+  const activeRole = previewUser ? previewUser.role : auth.user.role;
+  const activeTitle = previewUser ? previewUser.title : auth.user.title;
+
   const tabs: { id: TabId; label: string; icon: React.ReactNode; locked?: boolean }[] = [
     { id: 'overview', label: '校務研究總覽', icon: <BarChart3 className="w-4 h-4" /> },
     { id: 'retention', label: '休退學預警與留任', icon: <AlertTriangle className="w-4 h-4" /> },
@@ -130,23 +236,42 @@ export const IrDashboardShell: React.FC = () => {
       id: 'ingest',
       label: '多源資料蒐集 (PDPA)',
       icon: <Upload className="w-4 h-4" />,
-      locked: !auth.permissions.canIngestData,
+      locked: !effectivePermissions.canIngestData,
     },
     {
       id: 'ai',
       label: 'AI 自動化校務分析',
       icon: <Sparkles className="w-4 h-4" />,
-      locked: !auth.permissions.canRunAiDeepAnalysis,
+      locked: !effectivePermissions.canRunAiDeepAnalysis,
     },
     {
       id: 'admin',
       label: '權限管理與資安稽核',
       icon: <ShieldCheck className="w-4 h-4" />,
-      locked: !auth.permissions.canManageUsersAndSecurity,
+      locked: !effectivePermissions.canManageUsersAndSecurity,
     },
   ];
 
-  const availableColleges = Array.from(new Set(payload.departments.map((d) => d.college)));
+  const availableColleges = Array.from(new Set(yearDepartments.map((d) => d.college)));
+  const collegeFilteredDepartments =
+    selectedCollege === '全部學院'
+      ? yearDepartments
+      : yearDepartments.filter((d) => d.college === selectedCollege);
+  const availableDepartmentNames = collegeFilteredDepartments.map((d) => d.name);
+
+  const handleCollegeChange = (nextCollege: string) => {
+    setSelectedCollege(nextCollege);
+    setSelectedDepartment('全部系所');
+  };
+
+  const handleResetSlicers = () => {
+    setSelectedYear(114);
+    setSelectedCollege('全部學院');
+    setSelectedDepartment('全部系所');
+  };
+
+  const hasCustomFilter =
+    selectedYear !== 114 || selectedCollege !== '全部學院' || selectedDepartment !== '全部系所';
 
   return (
     <div className="min-h-screen bg-[#F4F6F9] pb-12">
@@ -155,13 +280,11 @@ export const IrDashboardShell: React.FC = () => {
         <header className="rounded-2xl bg-gradient-to-r from-[#0B1F3A] via-[#123656] to-[#0F6962] text-white p-5 sm:p-6 shadow-lg">
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
             <div className="flex items-start gap-3.5">
-              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-white p-1.5 flex items-center justify-center shadow-md shrink-0 mt-0.5">
-                <img
-                  src="/ydu-logo.png"
-                  alt="育達科技大學校徽"
-                  className="w-full h-full object-contain"
-                />
-              </div>
+              <img
+                src="/ydu-logo.png"
+                alt="育達科技大學校徽"
+                className="w-12 h-12 sm:w-14 sm:h-14 object-contain drop-shadow-md shrink-0 mt-0.5"
+              />
               <div>
                 <div className="flex flex-wrap items-center gap-2 mb-2">
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-900 text-[11px] font-extrabold">
@@ -171,9 +294,21 @@ export const IrDashboardShell: React.FC = () => {
                     <ShieldCheck className="w-3.5 h-3.5" />
                     PDPA 個資去識別化 (k ≥ {auth.pdpaPolicy.kAnonymityThreshold})
                   </span>
-                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-white/15 border border-white/20 text-xs font-medium">
-                    {payload.meta.academicYear}
-                  </span>
+                  <label className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/30 text-xs font-semibold cursor-pointer transition-colors">
+                    <Calendar className="w-3.5 h-3.5 text-amber-300" />
+                    <select
+                      aria-label="選擇學年度"
+                      value={selectedYear}
+                      onChange={(e) => setSelectedYear(Number(e.target.value))}
+                      className="bg-transparent text-white font-bold text-xs focus:outline-none cursor-pointer"
+                    >
+                      {[...availableYears].reverse().map((yr) => (
+                        <option key={yr} value={yr} className="text-slate-900 bg-white">
+                          {formatAcademicYearLabel(yr)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                 </div>
                 <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight">
                   {payload.meta.universityName}｜{payload.meta.systemName}
@@ -184,33 +319,137 @@ export const IrDashboardShell: React.FC = () => {
               </div>
             </div>
 
-            {/* Active Authenticated User & Logout Box */}
-            <div className="bg-black/25 backdrop-blur-sm border border-white/15 rounded-xl p-3.5 flex items-center justify-between gap-4 min-w-[280px]">
+            {/* Active Authenticated User, Super Admin View-Switch & Logout Box */}
+            <div className="relative bg-black/25 backdrop-blur-sm border border-white/15 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3 min-w-[300px]">
               <div>
                 <div className="text-xs font-extrabold text-white">
-                  {auth.user.displayName}{' '}
+                  {activeDisplayName}{' '}
                   <span className="text-[10.5px] font-mono px-1.5 py-0.5 rounded bg-white/15 text-amber-200 ml-1">
-                    {auth.user.role}
+                    {activeRole}
                   </span>
                 </div>
-                <div className="text-[11px] text-teal-100/90 mt-0.5">{auth.user.title}</div>
+                <div className="text-[11px] text-teal-100/90 mt-0.5">{activeTitle}</div>
                 <div className="text-[10.5px] text-amber-200/95 mt-0.5">
                   RLS 資料範圍：{payload.rlsScope}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-rose-600 text-white text-xs font-bold transition-colors cursor-pointer shrink-0"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                切換／登出
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                {auth.permissions.canManageUsersAndSecurity && (
+                  <button
+                    type="button"
+                    onClick={handleOpenSwitchMenu}
+                    disabled={loadingSwitch}
+                    className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                      previewUser
+                        ? 'bg-amber-400 text-slate-900 hover:bg-amber-300'
+                        : 'bg-white/15 hover:bg-teal-500 text-white'
+                    }`}
+                  >
+                    <ArrowLeftRight className="w-3.5 h-3.5" />
+                    {loadingSwitch ? '切換中...' : '切換視角'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-rose-600 text-white text-xs font-bold transition-colors cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  安全登出
+                </button>
+              </div>
+
+              {/* Super Admin View-As Role Switcher Popover */}
+              {switchMenuOpen && auth.permissions.canManageUsersAndSecurity && (
+                <div className="absolute right-0 top-full mt-2 w-80 rounded-xl bg-white text-slate-900 shadow-2xl border border-slate-200 p-3 z-50 space-y-2">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                    <span className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+                      <Eye className="w-3.5 h-3.5 text-[#0F766E]" />
+                      總管理者視角切換（免重登模擬檢視）
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSwitchMenuOpen(false)}
+                      className="text-[11px] text-slate-400 hover:text-slate-700 cursor-pointer"
+                    >
+                      關閉
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchView(null)}
+                    className={`w-full text-left px-3 py-2 rounded-lg border text-xs transition-colors cursor-pointer ${
+                      !previewUser
+                        ? 'bg-teal-50 border-teal-300 text-teal-900 font-bold'
+                        : 'bg-slate-50 border-slate-200 hover:bg-slate-100 text-slate-800'
+                    }`}
+                  >
+                    <div>系統總管理者（完整權限）</div>
+                    <div className="text-[10.5px] text-slate-500 font-normal">
+                      SUPER_ADMIN・全校三大學院・含後台授權管理
+                    </div>
+                  </button>
+
+                  <div className="max-h-56 overflow-y-auto space-y-1.5 pt-1">
+                    {switchableUsers.map((u) => {
+                      const isSelected = previewUser?.id === u.id;
+                      return (
+                        <button
+                          key={u.id}
+                          type="button"
+                          onClick={() => handleSwitchView(u.id)}
+                          className={`w-full text-left px-3 py-2 rounded-lg border text-xs transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'bg-amber-50 border-amber-400 text-amber-950 font-bold'
+                              : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-800'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold">{u.displayName}</span>
+                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                              {u.role}
+                            </span>
+                          </div>
+                          <div className="text-[10.5px] text-slate-500 mt-0.5">
+                            {u.title}｜RLS：{u.collegeScope || '全校'}
+                          </div>
+                        </button>
+                      );
+                    })}
+                    {switchableUsers.length === 0 && (
+                      <div className="text-[11px] text-slate-500 text-center py-2">
+                        尚無其他啟用中的授權帳號可切換檢視
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </header>
 
-        {/* Sticky Navigation & College Slicer */}
+        {/* Super Admin View-As Simulation Banner */}
+        {previewUser && (
+          <div className="rounded-xl bg-amber-50 border border-amber-300 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-950 shadow-sm">
+            <div className="flex items-center gap-2 font-semibold">
+              <Eye className="w-4 h-4 text-amber-700 shrink-0" />
+              <span>
+                總管理者視角模擬中：目前正以 <b>{previewUser.displayName}</b>（{previewUser.role}・RLS：{payload.rlsScope}）的權限檢視系統
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleSwitchView(null)}
+              className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              返回總管理者視角
+            </button>
+          </div>
+        )}
+
+        {/* Sticky Navigation & Power BI Interactive Slicer Ribbon */}
         <section className="ir-card p-3.5 sticky top-2 z-20 backdrop-blur-md bg-white/95 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -235,66 +474,126 @@ export const IrDashboardShell: React.FC = () => {
               })}
             </div>
 
-            {availableColleges.length > 1 && (activeTab === 'overview' || activeTab === 'retention' || activeTab === 'enrollment') && (
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-slate-600">學院篩選：</span>
+            {hasCustomFilter && (activeTab === 'overview' || activeTab === 'retention' || activeTab === 'enrollment') && (
+              <button
+                type="button"
+                onClick={handleResetSlicers}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-bold transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                重設全部篩選
+              </button>
+            )}
+          </div>
+
+          {/* Power BI Style Multi-Dimensional Slicer Dock */}
+          {(activeTab === 'overview' || activeTab === 'retention' || activeTab === 'enrollment') && (
+            <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+              {/* Year Tile Slicer */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 text-xs font-extrabold text-slate-700 mr-1">
+                  <Calendar className="w-3.5 h-3.5 text-[#0F766E]" />
+                  學年度切片器：
+                </span>
+                {availableYears.map((yr) => {
+                  const active = selectedYear === yr;
+                  return (
+                    <button
+                      key={yr}
+                      type="button"
+                      onClick={() => setSelectedYear(yr)}
+                      className={`px-2.5 py-1 rounded-md text-xs font-bold transition-all cursor-pointer ${
+                        active
+                          ? 'bg-[#0B1F3A] text-amber-300 shadow-sm ring-1 ring-[#0B1F3A]'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      {yr}學年
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* College + Department Cascading Slicers */}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-600">
+                  <Filter className="w-3.5 h-3.5 text-[#0F766E]" />
+                  維度篩選：
+                </span>
+                {availableColleges.length > 1 && (
+                  <select
+                    aria-label="學院篩選"
+                    value={selectedCollege}
+                    onChange={(e) => handleCollegeChange(e.target.value)}
+                    className="text-xs font-semibold border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white focus:border-[#0F766E] focus:outline-none"
+                  >
+                    <option value="全部學院">全部學院（三大學院）</option>
+                    {availableColleges.map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                )}
                 <select
-                  value={selectedCollege}
-                  onChange={(e) => setSelectedCollege(e.target.value)}
-                  className="text-xs font-semibold border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white"
+                  aria-label="系所篩選"
+                  value={selectedDepartment}
+                  onChange={(e) => setSelectedDepartment(e.target.value)}
+                  className="text-xs font-semibold border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white focus:border-[#0F766E] focus:outline-none"
                 >
-                  <option value="全部學院">全部學院（三大學院）</option>
-                  {availableColleges.map((c) => (
-                    <option key={c} value={c}>{c}</option>
+                  <option value="全部系所">全部系所（{availableDepartmentNames.length} 系所）</option>
+                  {availableDepartmentNames.map((dept) => (
+                    <option key={dept} value={dept}>{dept}</option>
                   ))}
                 </select>
               </div>
-            )}
-          </div>
+            </div>
+          )}
         </section>
 
         {/* Main Active Module */}
         <main>
           {activeTab === 'overview' && (
             <OverviewModule
-              departments={payload.departments}
+              departments={yearDepartments}
+              prevYearDepartments={prevYearDepartments}
               annualTrends={payload.annualTrends}
               rlsScope={payload.rlsScope}
+              selectedYear={selectedYear}
+              onSelectYear={setSelectedYear}
               selectedCollege={selectedCollege}
-              onSelectCollege={setSelectedCollege}
+              onSelectCollege={handleCollegeChange}
+              selectedDepartment={selectedDepartment}
+              onSelectDepartment={setSelectedDepartment}
             />
           )}
           {activeTab === 'retention' && (
             <RetentionModule
-              departments={
-                selectedCollege === '全部學院'
-                  ? payload.departments
-                  : payload.departments.filter((d) => d.college === selectedCollege)
-              }
-              reasons={payload.retentionReasons}
-              earlyWarnings={
-                selectedCollege === '全部學院'
-                  ? payload.earlyWarnings
-                  : payload.earlyWarnings.filter((w) => w.college === selectedCollege)
-              }
+              departments={collegeFilteredDepartments}
+              reasons={yearReasons}
+              earlyWarnings={payload.earlyWarnings.filter((w) => {
+                if (selectedCollege !== '全部學院' && w.college !== selectedCollege) return false;
+                if (selectedDepartment !== '全部系所' && w.department !== selectedDepartment) return false;
+                return true;
+              })}
               earlyWarningBlocked={payload.earlyWarningBlocked}
               pdpaPolicy={auth.pdpaPolicy}
               rlsScope={payload.rlsScope}
+              selectedYear={selectedYear}
+              selectedDepartment={selectedDepartment}
+              onSelectDepartment={setSelectedDepartment}
             />
           )}
           {activeTab === 'enrollment' && (
             <EnrollmentModule
-              departments={
-                selectedCollege === '全部學院'
-                  ? payload.departments
-                  : payload.departments.filter((d) => d.college === selectedCollege)
-              }
-              studentOrigins={payload.studentOrigins}
+              departments={collegeFilteredDepartments}
+              studentOrigins={yearOrigins}
+              selectedYear={selectedYear}
+              selectedDepartment={selectedDepartment}
+              onSelectDepartment={setSelectedDepartment}
             />
           )}
           {activeTab === 'ingest' && (
             <DataIngestModule
-              canIngest={auth.permissions.canIngestData}
+              canIngest={effectivePermissions.canIngestData}
               pdpaPolicy={auth.pdpaPolicy}
               datasets={payload.ingestedDatasets}
               onDatasetsChange={(next) =>
@@ -304,13 +603,13 @@ export const IrDashboardShell: React.FC = () => {
           )}
           {activeTab === 'ai' && (
             <AiAnalystModule
-              canRunAi={auth.permissions.canRunAiDeepAnalysis}
+              canRunAi={effectivePermissions.canRunAiDeepAnalysis}
               rlsScope={payload.rlsScope}
             />
           )}
           {activeTab === 'admin' && (
             <AdminSecurityModule
-              canManage={auth.permissions.canManageUsersAndSecurity}
+              canManage={effectivePermissions.canManageUsersAndSecurity}
               onPolicyUpdated={(nextPolicy) => {
                 setAuth((prev) => (prev ? { ...prev, pdpaPolicy: nextPolicy } : prev));
                 setPayload((prev) => (prev ? { ...prev, pdpaPolicy: nextPolicy } : prev));

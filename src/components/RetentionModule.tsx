@@ -12,6 +12,9 @@ interface RetentionModuleProps {
   earlyWarningBlocked: boolean;
   pdpaPolicy: PdpaPolicy;
   rlsScope: string;
+  selectedYear: number;
+  selectedDepartment: string;
+  onSelectDepartment: (d: string) => void;
 }
 
 export const RetentionModule: React.FC<RetentionModuleProps> = ({
@@ -21,6 +24,9 @@ export const RetentionModule: React.FC<RetentionModuleProps> = ({
   earlyWarningBlocked,
   pdpaPolicy,
   rlsScope,
+  selectedYear,
+  selectedDepartment,
+  onSelectDepartment,
 }) => {
   const reasonOption = useMemo(() => {
     return {
@@ -108,24 +114,29 @@ export const RetentionModule: React.FC<RetentionModuleProps> = ({
       series: [
         {
           type: 'scatter',
-          data: departments.map((d) => ({
-            value: [d.registrationRate, d.dropoutRate],
-            raw: d,
-            symbolSize: Math.max(18, Math.min(48, Math.sqrt(d.enrolled) * 1.9)),
-            itemStyle: {
-              color: colors[d.college] || '#475569',
-              opacity: 0.85,
-              borderColor: '#fff',
-              borderWidth: 1.5,
-            },
-            label: {
-              show: true,
-              position: 'top',
-              formatter: d.name.replace('(所)', '').replace('(進修轉型)', ''),
-              fontSize: 10.5,
-              color: '#0F172A',
-            },
-          })),
+          data: departments.map((d) => {
+            const isSelected = selectedDepartment === d.name;
+            const isDimmed = selectedDepartment !== '全部系所' && !isSelected;
+            return {
+              value: [d.registrationRate, d.dropoutRate],
+              raw: d,
+              symbolSize: Math.max(18, Math.min(48, Math.sqrt(d.enrolled) * 1.9)),
+              itemStyle: {
+                color: colors[d.college] || '#475569',
+                opacity: isDimmed ? 0.25 : 0.9,
+                borderColor: isSelected ? '#F59E0B' : '#fff',
+                borderWidth: isSelected ? 3.5 : 1.5,
+              },
+              label: {
+                show: true,
+                position: 'top',
+                formatter: d.name.replace('(所)', '').replace('(進修轉型)', ''),
+                fontSize: isSelected ? 11.5 : 10.5,
+                fontWeight: isSelected ? 'bold' : 'normal',
+                color: isDimmed ? '#94A3B8' : '#0F172A',
+              },
+            };
+          }),
           markLine: {
             silent: true,
             lineStyle: { type: 'dashed', color: '#E11D48', width: 1.2 },
@@ -134,29 +145,38 @@ export const RetentionModule: React.FC<RetentionModuleProps> = ({
         },
       ],
     };
-  }, [departments]);
+  }, [departments, selectedDepartment]);
 
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div className="lg:col-span-6 ir-card p-4">
           <h3 className="text-[15px] font-bold text-slate-900">
-            ⚠️ 休學與退學主要原因結構分析（升級取代 休退學狀況分析.qvw）
+            ⚠️ {selectedYear} 學年度休學與退學主要原因結構分析（取代 休退學狀況分析.qvw）
           </h3>
           <p className="text-xs text-slate-500 mb-2">
-            「工作與經濟因素 (32.4%)」與「志趣不合／轉考 (26.2%)」合計佔比近 6 成，為留任介入核心
+            依上方年度切片器即時計算 {selectedYear} 學年各類異動人次；經濟與志趣因素合計近 6 成
           </p>
           <EChartBox option={reasonOption} height={320} />
         </div>
 
         <div className="lg:col-span-6 ir-card p-4">
           <h3 className="text-[15px] font-bold text-slate-900">
-            🎯 系所休退學四象限預警矩陣（註冊率 vs 休退學率）
+            🎯 {selectedYear} 學年度系所休退學四象限預警矩陣（點擊氣泡下鑽系所）
           </h3>
           <p className="text-xs text-slate-500 mb-2">
-            左上象限（註冊率 &lt;75% 且休退學率 &gt;10%）為高預警紅區，氣泡大小代表在學規模
+            左上紅區（註冊率 &lt;75% 且休退率 &gt;10%）為高預警系所；點擊氣泡可連動篩選下方個案預警清單
           </p>
-          <EChartBox option={quadrantOption} height={320} />
+          <EChartBox
+            option={quadrantOption}
+            height={320}
+            onChartClick={(p) => {
+              const deptName = p?.data?.raw?.name;
+              if (deptName) {
+                onSelectDepartment(selectedDepartment === deptName ? '全部系所' : deptName);
+              }
+            }}
+          />
         </div>
       </div>
 

@@ -1,3 +1,4 @@
+import { put } from '@vercel/blob';
 import { NextResponse } from 'next/server';
 import { getActiveSessionContext } from '@/lib/authServer';
 import { sanitizeDatasetWithPDPA } from '@/lib/security';
@@ -31,7 +32,8 @@ export async function POST(req: Request) {
     const body = await req.json();
     const name = String(body.name || '未命名校務資料集.csv').slice(0, 120);
     const category = body.category || '休退學異動';
-    const rawRows = Array.isArray(body.rows) ? body.rows.slice(0, 500) : [];
+    // Raised per-upload row cap to 20,000 rows (within Vercel Serverless 4.5MB request payload limit)
+    const rawRows = Array.isArray(body.rows) ? body.rows.slice(0, 20000) : [];
 
     if (rawRows.length === 0) {
       return NextResponse.json({ error: '資料內容為空，請確認 CSV/JSON 格式正確' }, { status: 400 });
@@ -40,8 +42,19 @@ export async function POST(req: Request) {
     const store = ctx.store;
     const result = sanitizeDatasetWithPDPA(rawRows, store.pdpaPolicy);
 
+    const datasetId = `ds-${Date.now()}`;
+    // Archive full de-identified rows as a dedicated Private Blob object so main state JSON stays fast
+    if (process.env.BLOB_READ_WRITE_TOKEN) {
+      await put(`datasets/${datasetId}.json`, JSON.stringify(result.sanitizedRows), {
+        access: 'private',
+        addRandomSuffix: false,
+        allowOverwrite: true,
+        contentType: 'application/json',
+      });
+    }
+
     const dataset: IngestedDataset = {
-      id: `ds-${Date.now()}`,
+      id: datasetId,
       name,
       category,
       uploadedBy: ctx.session.username,

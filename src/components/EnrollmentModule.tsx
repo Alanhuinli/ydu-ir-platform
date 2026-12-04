@@ -7,11 +7,17 @@ import { EChartBox } from './EChartBox';
 interface EnrollmentModuleProps {
   departments: DepartmentMetric[];
   studentOrigins: { region: string; count: number; type: string }[];
+  selectedYear: number;
+  selectedDepartment: string;
+  onSelectDepartment: (d: string) => void;
 }
 
 export const EnrollmentModule: React.FC<EnrollmentModuleProps> = ({
   departments,
   studentOrigins,
+  selectedYear,
+  selectedDepartment,
+  onSelectDepartment,
 }) => {
   const [sortBy, setSortBy] = useState<'enrolled' | 'registrationRate' | 'licensePassRate' | 'employmentRate'>('enrolled');
 
@@ -81,14 +87,28 @@ export const EnrollmentModule: React.FC<EnrollmentModuleProps> = ({
         {
           name: '專業證照取得率 (%)',
           type: 'bar',
-          data: departments.map((d) => d.licensePassRate),
-          itemStyle: { color: '#2563EB', borderRadius: [3, 3, 0, 0] },
+          data: departments.map((d) => ({
+            value: d.licensePassRate,
+            deptName: d.name,
+            itemStyle: {
+              color: '#2563EB',
+              borderRadius: [3, 3, 0, 0],
+              opacity: selectedDepartment === '全部系所' || selectedDepartment === d.name ? 1 : 0.3,
+            },
+          })),
         },
         {
           name: '企業實習留任率 (%)',
           type: 'bar',
-          data: departments.map((d) => d.internshipRetentionRate),
-          itemStyle: { color: '#0D9488', borderRadius: [3, 3, 0, 0] },
+          data: departments.map((d) => ({
+            value: d.internshipRetentionRate,
+            deptName: d.name,
+            itemStyle: {
+              color: '#0D9488',
+              borderRadius: [3, 3, 0, 0],
+              opacity: selectedDepartment === '全部系所' || selectedDepartment === d.name ? 1 : 0.3,
+            },
+          })),
         },
         {
           name: '畢業就業／升學率 (%)',
@@ -100,7 +120,7 @@ export const EnrollmentModule: React.FC<EnrollmentModuleProps> = ({
         },
       ],
     };
-  }, [departments]);
+  }, [departments, selectedDepartment]);
 
   const sortedDepts = useMemo(() => {
     return [...departments].sort((a, b) => b[sortBy] - a[sortBy]);
@@ -111,22 +131,31 @@ export const EnrollmentModule: React.FC<EnrollmentModuleProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div className="lg:col-span-5 ir-card p-4">
           <h3 className="text-[15px] font-bold text-slate-900">
-            🌍 境內縣市與新南向境外生源分佈（升級取代 校務研究分析.qvw）
+            🌍 {selectedYear} 學年度境內外生源分佈（取代 校務研究分析.qvw）
           </h3>
           <p className="text-xs text-slate-500 mb-2">
-            深藍為本國生源（苗栗/台中/新竹核心）、青綠為境外學位生源（越南/印尼產學專班）
+            深藍為本國生源（苗栗/台中/新竹核心）、青綠為境外學位生源（新南向產學專班）
           </p>
           <EChartBox option={originOption} height={350} />
         </div>
 
         <div className="lg:col-span-7 ir-card p-4">
           <h3 className="text-[15px] font-bold text-slate-900">
-            🎓 各系所辦學成效對比：證照取得率、實習留任率與就業率
+            🎓 {selectedYear} 學年度各系所辦學成效對比（點擊長條連動篩選）
           </h3>
           <p className="text-xs text-slate-500 mb-2">
-            多維度檢視各系實務技職人才培育成果與產業鏈結表現
+            多維度檢視證照取得率、企業實習留任率與就業升學率；點擊長條或下方表格列可焦點對比單一系所
           </p>
-          <EChartBox option={outcomeOption} height={350} />
+          <EChartBox
+            option={outcomeOption}
+            height={350}
+            onChartClick={(p) => {
+              const target = departments[p?.dataIndex]?.name;
+              if (target) {
+                onSelectDepartment(selectedDepartment === target ? '全部系所' : target);
+              }
+            }}
+          />
         </div>
       </div>
 
@@ -135,10 +164,10 @@ export const EnrollmentModule: React.FC<EnrollmentModuleProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div>
             <h3 className="text-[15px] font-bold text-slate-900">
-              📋 育達科技大學各院系辦學績效計分卡
+              📋 育達科技大學 {selectedYear} 學年度各院系辦學績效計分卡
             </h3>
             <p className="text-xs text-slate-500">
-              支援依學生規模、註冊率、證照率或就業率快速排序檢視
+              支援多指標排序，點擊任一系所列即可與全站儀表板互動連動篩選
             </p>
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -182,10 +211,21 @@ export const EnrollmentModule: React.FC<EnrollmentModuleProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {sortedDepts.map((d) => (
-                <tr key={d.id} className="hover:bg-slate-50">
-                  <td className="py-2 px-2.5 text-left text-slate-500">{d.college}</td>
-                  <td className="py-2 px-2 text-left font-bold text-slate-900">{d.name}</td>
+              {sortedDepts.map((d) => {
+                const isSelected = selectedDepartment === d.name;
+                return (
+                  <tr
+                    key={d.id}
+                    onClick={() => onSelectDepartment(isSelected ? '全部系所' : d.name)}
+                    className={`cursor-pointer transition-colors ${
+                      isSelected ? 'bg-amber-50/90 ring-1 ring-inset ring-amber-300' : 'hover:bg-slate-50'
+                    }`}
+                  >
+                    <td className="py-2 px-2.5 text-left text-slate-500">{d.college}</td>
+                    <td className="py-2 px-2 text-left font-bold text-slate-900">
+                      {isSelected && <span className="text-amber-600 mr-1">▸</span>}
+                      {d.name}
+                    </td>
                   <td className="py-2 px-2 font-semibold">{d.enrolled}</td>
                   <td className="py-2 px-2 text-teal-700 font-medium">{d.international}</td>
                   <td className={`py-2 px-2 font-bold ${d.registrationRate >= 78 ? 'text-emerald-700' : d.registrationRate < 73 ? 'text-rose-600' : 'text-slate-800'}`}>
@@ -198,9 +238,10 @@ export const EnrollmentModule: React.FC<EnrollmentModuleProps> = ({
                   <td className="py-2 px-2 text-blue-700 font-medium">{d.licensePassRate}%</td>
                   <td className="py-2 px-2 text-teal-700">{d.internshipRetentionRate}%</td>
                   <td className="py-2 px-2 font-bold text-emerald-700">{d.employmentRate}%</td>
-                  <td className="py-2 px-2 text-amber-700 font-semibold">{d.satisfactionScore} / 5</td>
-                </tr>
-              ))}
+                    <td className="py-2 px-2 text-amber-700 font-semibold">{d.satisfactionScore} / 5</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

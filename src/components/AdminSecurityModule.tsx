@@ -385,18 +385,20 @@ export const AdminSecurityModule: React.FC<AdminSecurityModuleProps> = ({
                                 type="button"
                                 onClick={() => handleResetPassword(u)}
                                 title="重設密碼"
-                                className="flex-1 inline-flex items-center justify-center p-1 rounded bg-slate-100 hover:bg-amber-100 text-slate-700 cursor-pointer"
+                                className="flex-1 inline-flex items-center justify-center gap-0.5 px-1.5 py-1 rounded bg-slate-100 hover:bg-amber-100 text-slate-700 text-[10.5px] font-bold cursor-pointer"
                               >
-                                <KeyRound className="w-3.5 h-3.5" />
+                                <KeyRound className="w-3 h-3 shrink-0" />
+                                改密
                               </button>
                               {!isRoot && (
                                 <button
                                   type="button"
                                   onClick={() => handleDeleteUser(u)}
                                   title="撤銷刪除帳號"
-                                  className="flex-1 inline-flex items-center justify-center p-1 rounded bg-slate-100 hover:bg-rose-100 text-rose-700 cursor-pointer"
+                                  className="flex-1 inline-flex items-center justify-center gap-0.5 px-1.5 py-1 rounded bg-rose-50 hover:bg-rose-600 hover:text-white text-rose-700 border border-rose-200 text-[10.5px] font-bold transition-colors cursor-pointer"
                                 >
-                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <Trash2 className="w-3 h-3 shrink-0" />
+                                  移除
                                 </button>
                               )}
                             </div>
