@@ -1,23 +1,26 @@
 import { NextResponse } from 'next/server';
 import { generateLocalZeroLeakAiReport } from '@/lib/aiEngine';
 import { getActiveSessionContext } from '@/lib/authServer';
-import { appendAuditLog, getStore } from '@/lib/store';
+import { appendAndSaveAuditLog, appendAuditLogToStore, saveStore } from '@/lib/store';
 import { YDU_ANNUAL_TRENDS, YDU_DEPARTMENTS, YDU_EARLY_WARNINGS } from '@/lib/yduData';
 
 export async function POST(req: Request) {
-  const ctx = getActiveSessionContext();
+  const ctx = await getActiveSessionContext();
   if (!ctx) {
     return NextResponse.json({ error: '請先登入系統' }, { status: 401 });
   }
   if (!ctx.permissions.canRunAiDeepAnalysis) {
-    appendAuditLog({
-      actorUsername: ctx.session.username,
-      actorRole: ctx.session.role,
-      action: 'ACCESS_DENIED',
-      target: '/api/ai/analyze',
-      severity: 'WARNING',
-      details: `帳號 ${ctx.session.username} 無 AI 深度診斷授權遭 RBAC 攔截`,
-    });
+    await appendAndSaveAuditLog(
+      {
+        actorUsername: ctx.session.username,
+        actorRole: ctx.session.role,
+        action: 'ACCESS_DENIED',
+        target: '/api/ai/analyze',
+        severity: 'WARNING',
+        details: `帳號 ${ctx.session.username} 無 AI 深度診斷授權遭 RBAC 攔截`,
+      },
+      ctx.store
+    );
     return NextResponse.json(
       { error: '權限不足：此帳號未獲總管理者授予「AI 自動化校務分析」權限' },
       { status: 403 }
@@ -27,7 +30,7 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
     const topic = String(body.topic || '全校休退學風險與留任策略深度診斷').slice(0, 200);
-    const store = getStore();
+    const store = ctx.store;
 
     const scopedDepartments = ctx.collegeScope
       ? YDU_DEPARTMENTS.filter((d) => d.college === ctx.collegeScope)
@@ -45,7 +48,7 @@ export async function POST(req: Request) {
       ingestedCount: store.ingestedDatasets.length,
     });
 
-    appendAuditLog({
+    appendAuditLogToStore(store, {
       actorUsername: ctx.session.username,
       actorRole: ctx.session.role,
       action: 'AI_ANALYZE',
@@ -53,6 +56,7 @@ export async function POST(req: Request) {
       severity: 'INFO',
       details: `完成地端零外洩 AI 自動化統計診斷（範圍：${report.scopeLabel}；異常系所：${report.statisticalHighlights.topAnomalyDept}）`,
     });
+    await saveStore(store);
 
     return NextResponse.json({ report });
   } catch {

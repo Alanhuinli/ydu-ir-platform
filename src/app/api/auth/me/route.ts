@@ -1,13 +1,11 @@
 import { NextResponse } from 'next/server';
 import { getActiveSessionContext } from '@/lib/authServer';
-import { getStore } from '@/lib/store';
 
 export async function GET() {
-  const ctx = getActiveSessionContext();
+  const ctx = await getActiveSessionContext();
   if (!ctx) {
     return NextResponse.json({ authenticated: false }, { status: 401 });
   }
-  const store = getStore();
   return NextResponse.json({
     authenticated: true,
     user: {
@@ -19,6 +17,6 @@ export async function GET() {
       collegeScope: ctx.collegeScope,
     },
     permissions: ctx.permissions,
-    pdpaPolicy: store.pdpaPolicy,
+    pdpaPolicy: ctx.store.pdpaPolicy,
   });
 }

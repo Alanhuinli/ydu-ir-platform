@@ -1,23 +1,25 @@
 import { NextResponse } from 'next/server';
 import { getActiveSessionContext } from '@/lib/authServer';
-import { appendAuditLog, getStore } from '@/lib/store';
+import { appendAndSaveAuditLog, appendAuditLogToStore, saveStore } from '@/lib/store';
 
 export async function GET() {
-  const ctx = getActiveSessionContext();
+  const ctx = await getActiveSessionContext();
   if (!ctx) return NextResponse.json({ error: '請先登入或確認帳號授權狀態' }, { status: 401 });
-  const { session, permissions } = ctx;
+  const { session, permissions, store } = ctx;
   if (!permissions.canManageUsersAndSecurity) {
-    appendAuditLog({
-      actorUsername: session.username,
-      actorRole: session.role,
-      action: 'ACCESS_DENIED',
-      target: '/api/admin/security',
-      severity: 'CRITICAL',
-      details: `${session.role} 嘗試檢視資安稽核日誌遭攔截 (HTTP 403)`,
-    });
+    await appendAndSaveAuditLog(
+      {
+        actorUsername: session.username,
+        actorRole: session.role,
+        action: 'ACCESS_DENIED',
+        target: '/api/admin/security',
+        severity: 'CRITICAL',
+        details: `${session.role} 嘗試檢視資安稽核日誌遭攔截 (HTTP 403)`,
+      },
+      store
+    );
     return NextResponse.json({ error: '僅系統最高管理員可檢視資安政策與稽核日誌' }, { status: 403 });
   }
-  const store = getStore();
   return NextResponse.json({
     pdpaPolicy: store.pdpaPolicy,
     auditLogs: store.auditLogs,
@@ -25,15 +27,14 @@ export async function GET() {
 }
 
 export async function PATCH(req: Request) {
-  const ctx = getActiveSessionContext();
+  const ctx = await getActiveSessionContext();
   if (!ctx) return NextResponse.json({ error: '請先登入或確認帳號授權狀態' }, { status: 401 });
-  const { session, permissions } = ctx;
+  const { session, permissions, store } = ctx;
   if (!permissions.canManageUsersAndSecurity) {
     return NextResponse.json({ error: '權限不足' }, { status: 403 });
   }
   try {
     const body = await req.json();
-    const store = getStore();
     if (typeof body.kAnonymityThreshold === 'number') {
       store.pdpaPolicy.kAnonymityThreshold = Math.max(3, Math.min(20, Math.round(body.kAnonymityThreshold)));
     }
@@ -46,7 +47,7 @@ export async function PATCH(req: Request) {
       store.pdpaPolicy.sessionTimeoutMinutes = Math.max(15, Math.min(480, Math.round(body.sessionTimeoutMinutes)));
     }
 
-    appendAuditLog({
+    appendAuditLogToStore(store, {
       actorUsername: session.username,
       actorRole: session.role,
       action: 'POLICY_UPDATED',
@@ -54,6 +55,7 @@ export async function PATCH(req: Request) {
       severity: 'WARNING',
       details: `更新參數：k=${store.pdpaPolicy.kAnonymityThreshold}, 姓名遮罩=${store.pdpaPolicy.maskStudentNames}, 學號雜湊=${store.pdpaPolicy.hashStudentIds}, 地端AI=${store.pdpaPolicy.localZeroLeakAiOnly}`,
     });
+    await saveStore(store);
 
     return NextResponse.json({
       pdpaPolicy: store.pdpaPolicy,

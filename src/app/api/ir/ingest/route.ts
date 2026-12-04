@@ -1,23 +1,26 @@
 import { NextResponse } from 'next/server';
 import { getActiveSessionContext } from '@/lib/authServer';
 import { sanitizeDatasetWithPDPA } from '@/lib/security';
-import { appendAuditLog, getStore } from '@/lib/store';
+import { appendAndSaveAuditLog, appendAuditLogToStore, saveStore } from '@/lib/store';
 import { IngestedDataset } from '@/lib/types';
 
 export async function POST(req: Request) {
-  const ctx = getActiveSessionContext();
+  const ctx = await getActiveSessionContext();
   if (!ctx) {
     return NextResponse.json({ error: '請先登入系統' }, { status: 401 });
   }
   if (!ctx.permissions.canIngestData) {
-    appendAuditLog({
-      actorUsername: ctx.session.username,
-      actorRole: ctx.session.role,
-      action: 'ACCESS_DENIED',
-      target: '/api/ir/ingest',
-      severity: 'CRITICAL',
-      details: `帳號 ${ctx.session.username} 無資料上傳授權遭 RBAC 攔截`,
-    });
+    await appendAndSaveAuditLog(
+      {
+        actorUsername: ctx.session.username,
+        actorRole: ctx.session.role,
+        action: 'ACCESS_DENIED',
+        target: '/api/ir/ingest',
+        severity: 'CRITICAL',
+        details: `帳號 ${ctx.session.username} 無資料上傳授權遭 RBAC 攔截`,
+      },
+      ctx.store
+    );
     return NextResponse.json(
       { error: '權限不足：此帳號未獲總管理者授予「多源資料蒐集上傳」權限' },
       { status: 403 }
@@ -34,7 +37,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: '資料內容為空，請確認 CSV/JSON 格式正確' }, { status: 400 });
     }
 
-    const store = getStore();
+    const store = ctx.store;
     const result = sanitizeDatasetWithPDPA(rawRows, store.pdpaPolicy);
 
     const dataset: IngestedDataset = {
@@ -52,7 +55,7 @@ export async function POST(req: Request) {
 
     store.ingestedDatasets.unshift(dataset);
 
-    appendAuditLog({
+    appendAuditLogToStore(store, {
       actorUsername: ctx.session.username,
       actorRole: ctx.session.role,
       action: result.piiValuesMasked > 0 ? 'PII_MASKED' : 'DATA_INGEST',
@@ -60,6 +63,7 @@ export async function POST(req: Request) {
       severity: result.piiValuesMasked > 0 ? 'WARNING' : 'INFO',
       details: `成功匯入 ${dataset.rowCount} 筆資料；PDPA 引擎自動去識別化 ${result.piiValuesMasked} 筆個資欄位值、k-匿名遮蔽 ${result.kSuppressedCells} 格小樣本數值`,
     });
+    await saveStore(store);
 
     return NextResponse.json({
       dataset,

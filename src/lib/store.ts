@@ -1,5 +1,12 @@
+import { get, put } from '@vercel/blob';
 import { hashPassword, ROLE_PERMISSIONS } from './security';
 import { AuditLogEntry, IngestedDataset, PdpaPolicy, SafeUser, UserAccount, UserPermissions } from './types';
+
+const STORE_BLOB_PATH = 'state/ydu-ir-store.json';
+
+function hasBlobPersistence(): boolean {
+  return Boolean(process.env.BLOB_READ_WRITE_TOKEN);
+}
 
 export function resolveUserPermissions(u: UserAccount): UserPermissions {
   const base = ROLE_PERMISSIONS[u.role];
@@ -12,7 +19,7 @@ export function resolveUserPermissions(u: UserAccount): UserPermissions {
   };
 }
 
-interface GlobalIrStore {
+export interface GlobalIrStore {
   users: UserAccount[];
   pdpaPolicy: PdpaPolicy;
   auditLogs: AuditLogEntry[];
@@ -161,6 +168,54 @@ export function getStore(): GlobalIrStore {
   return globalForStore.__yduIrStore;
 }
 
+export async function saveStore(store: GlobalIrStore): Promise<void> {
+  globalForStore.__yduIrStore = store;
+  if (!hasBlobPersistence()) return;
+  await put(STORE_BLOB_PATH, JSON.stringify(store), {
+    access: 'private',
+    addRandomSuffix: false,
+    allowOverwrite: true,
+    contentType: 'application/json',
+  });
+}
+
+export async function loadStore(): Promise<GlobalIrStore> {
+  if (!hasBlobPersistence()) {
+    return getStore();
+  }
+  try {
+    const res = await get(STORE_BLOB_PATH, {
+      access: 'private',
+      useCache: false,
+    });
+    if (res && res.statusCode === 200 && res.stream) {
+      const text = await new Response(res.stream).text();
+      const parsed = JSON.parse(text) as Partial<GlobalIrStore>;
+      const fallback = createInitialStore();
+      const merged: GlobalIrStore = {
+        users: Array.isArray(parsed.users) && parsed.users.length > 0 ? parsed.users : fallback.users,
+        pdpaPolicy: parsed.pdpaPolicy ? { ...fallback.pdpaPolicy, ...parsed.pdpaPolicy } : fallback.pdpaPolicy,
+        auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : fallback.auditLogs,
+        ingestedDatasets: Array.isArray(parsed.ingestedDatasets) ? parsed.ingestedDatasets : fallback.ingestedDatasets,
+        loginAttempts: parsed.loginAttempts && typeof parsed.loginAttempts === 'object' ? parsed.loginAttempts : {},
+      };
+      // Safety invariant: always ensure root admin exists
+      if (!merged.users.some((u) => u.username === 'admin')) {
+        merged.users.unshift(fallback.users[0]);
+      }
+      globalForStore.__yduIrStore = merged;
+      return merged;
+    }
+    // First-time initialization on fresh Private Blob store
+    const initial = createInitialStore();
+    await saveStore(initial);
+    return initial;
+  } catch (err) {
+    console.error('[YDU-IR] Private Blob loadStore fallback:', err);
+    return getStore();
+  }
+}
+
 export function toSafeUser(u: UserAccount): SafeUser {
   const { passwordHash: _, customPermissions: __, ...rest } = u;
   return {
@@ -169,8 +224,10 @@ export function toSafeUser(u: UserAccount): SafeUser {
   };
 }
 
-export function appendAuditLog(entry: Omit<AuditLogEntry, 'id' | 'timestamp'>): AuditLogEntry {
-  const store = getStore();
+export function appendAuditLogToStore(
+  store: GlobalIrStore,
+  entry: Omit<AuditLogEntry, 'id' | 'timestamp'>
+): AuditLogEntry {
   const now = new Date();
   const ts = now.toISOString().replace('T', ' ').slice(0, 19);
   const full: AuditLogEntry = {
@@ -182,5 +239,15 @@ export function appendAuditLog(entry: Omit<AuditLogEntry, 'id' | 'timestamp'>): 
   if (store.auditLogs.length > 200) {
     store.auditLogs.length = 200;
   }
+  return full;
+}
+
+export async function appendAndSaveAuditLog(
+  entry: Omit<AuditLogEntry, 'id' | 'timestamp'>,
+  existingStore?: GlobalIrStore
+): Promise<AuditLogEntry> {
+  const store = existingStore ?? (await loadStore());
+  const full = appendAuditLogToStore(store, entry);
+  await saveStore(store);
   return full;
 }

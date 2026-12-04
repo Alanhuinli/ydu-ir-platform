@@ -1,29 +1,31 @@
 import { NextResponse } from 'next/server';
 import { getActiveSessionContext } from '@/lib/authServer';
 import { hashPassword } from '@/lib/security';
-import { appendAuditLog, getStore, toSafeUser } from '@/lib/store';
+import { appendAndSaveAuditLog, appendAuditLogToStore, saveStore, toSafeUser } from '@/lib/store';
 import { RoleId, UserPermissions } from '@/lib/types';
 
 export async function GET() {
-  const ctx = getActiveSessionContext();
+  const ctx = await getActiveSessionContext();
   if (!ctx) return NextResponse.json({ error: '請先登入' }, { status: 401 });
   if (!ctx.permissions.canManageUsersAndSecurity) {
-    appendAuditLog({
-      actorUsername: ctx.session.username,
-      actorRole: ctx.session.role,
-      action: 'ACCESS_DENIED',
-      target: '/api/admin/users',
-      severity: 'CRITICAL',
-      details: `${ctx.session.role} 嘗試檢視後台帳號清單遭拒 (HTTP 403)`,
-    });
+    await appendAndSaveAuditLog(
+      {
+        actorUsername: ctx.session.username,
+        actorRole: ctx.session.role,
+        action: 'ACCESS_DENIED',
+        target: '/api/admin/users',
+        severity: 'CRITICAL',
+        details: `${ctx.session.role} 嘗試檢視後台帳號清單遭拒 (HTTP 403)`,
+      },
+      ctx.store
+    );
     return NextResponse.json({ error: '僅總管理者可存取後台帳號與授權管理' }, { status: 403 });
   }
-  const store = getStore();
-  return NextResponse.json({ users: store.users.map(toSafeUser) });
+  return NextResponse.json({ users: ctx.store.users.map(toSafeUser) });
 }
 
 export async function POST(req: Request) {
-  const ctx = getActiveSessionContext();
+  const ctx = await getActiveSessionContext();
   if (!ctx) return NextResponse.json({ error: '請先登入' }, { status: 401 });
   if (!ctx.permissions.canManageUsersAndSecurity) {
     return NextResponse.json({ error: '權限不足' }, { status: 403 });
@@ -46,7 +48,7 @@ export async function POST(req: Request) {
     if (password.length < 8) {
       return NextResponse.json({ error: '安全規範：初始密碼長度至少須 8 碼以上' }, { status: 400 });
     }
-    const store = getStore();
+    const store = ctx.store;
     if (store.users.some((u) => u.username.toLowerCase() === username)) {
       return NextResponse.json({ error: '此登入帳號已存在' }, { status: 409 });
     }
@@ -68,14 +70,15 @@ export async function POST(req: Request) {
     };
     store.users.push(newUser);
 
-    appendAuditLog({
+    appendAuditLogToStore(store, {
       actorUsername: ctx.session.username,
       actorRole: ctx.session.role,
-      action: 'USER_UPDATED',
+      action: 'USER_CREATED',
       target: `新增授權帳號 ${username}`,
       severity: 'INFO',
       details: `總管理者核發帳號 ${displayName} (${role}${collegeScope ? ` / RLS:${collegeScope}` : ''}${expiresAt ? ` / 效期至 ${expiresAt}` : ' / 永久'})`,
     });
+    await saveStore(store);
 
     return NextResponse.json({ user: toSafeUser(newUser), users: store.users.map(toSafeUser) });
   } catch {
@@ -84,14 +87,14 @@ export async function POST(req: Request) {
 }
 
 export async function PATCH(req: Request) {
-  const ctx = getActiveSessionContext();
+  const ctx = await getActiveSessionContext();
   if (!ctx) return NextResponse.json({ error: '請先登入' }, { status: 401 });
   if (!ctx.permissions.canManageUsersAndSecurity) {
     return NextResponse.json({ error: '權限不足' }, { status: 403 });
   }
   try {
     const body = await req.json();
-    const store = getStore();
+    const store = ctx.store;
     const target = store.users.find((u) => u.id === body.id);
     if (!target) return NextResponse.json({ error: '找不到指定帳號' }, { status: 404 });
     if (target.username === 'admin' && body.active === false) {
@@ -131,7 +134,7 @@ export async function PATCH(req: Request) {
       changes.push('passwordReset=true');
     }
 
-    appendAuditLog({
+    appendAuditLogToStore(store, {
       actorUsername: ctx.session.username,
       actorRole: ctx.session.role,
       action: 'USER_UPDATED',
@@ -139,6 +142,7 @@ export async function PATCH(req: Request) {
       severity: 'WARNING',
       details: `總管理者異動授權設定：${changes.join(', ')}`,
     });
+    await saveStore(store);
 
     return NextResponse.json({ users: store.users.map(toSafeUser) });
   } catch {
@@ -147,27 +151,28 @@ export async function PATCH(req: Request) {
 }
 
 export async function DELETE(req: Request) {
-  const ctx = getActiveSessionContext();
+  const ctx = await getActiveSessionContext();
   if (!ctx) return NextResponse.json({ error: '請先登入' }, { status: 401 });
   if (!ctx.permissions.canManageUsersAndSecurity) {
     return NextResponse.json({ error: '權限不足' }, { status: 403 });
   }
   const { searchParams } = new URL(req.url);
   const id = searchParams.get('id');
-  const store = getStore();
+  const store = ctx.store;
   const idx = store.users.findIndex((u) => u.id === id);
   if (idx === -1) return NextResponse.json({ error: '找不到帳號' }, { status: 404 });
   if (store.users[idx].username === 'admin') {
     return NextResponse.json({ error: '不可刪除主總管理者帳號 (admin)' }, { status: 400 });
   }
   const removed = store.users.splice(idx, 1)[0];
-  appendAuditLog({
+  appendAuditLogToStore(store, {
     actorUsername: ctx.session.username,
     actorRole: ctx.session.role,
-    action: 'USER_UPDATED',
+    action: 'USER_DELETED',
     target: `撤銷刪除帳號 ${removed.username}`,
     severity: 'CRITICAL',
     details: `總管理者永久移除授權帳號 ${removed.displayName} (${removed.username})`,
   });
+  await saveStore(store);
   return NextResponse.json({ users: store.users.map(toSafeUser) });
 }

@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getActiveSessionContext } from '@/lib/authServer';
 import { formatKProtectedCount } from '@/lib/security';
-import { getStore } from '@/lib/store';
 import {
   YDU_ANNUAL_TRENDS,
   YDU_DEPARTMENTS,
@@ -12,12 +11,12 @@ import {
 } from '@/lib/yduData';
 
 export async function GET() {
-  const ctx = getActiveSessionContext();
+  const ctx = await getActiveSessionContext();
   if (!ctx) {
     return NextResponse.json({ error: '未登入或帳號授權已停用／逾時，請重新登入' }, { status: 401 });
   }
 
-  const store = getStore();
+  const store = ctx.store;
   const k = store.pdpaPolicy.kAnonymityThreshold;
 
   const scopedDepartments = ctx.collegeScope

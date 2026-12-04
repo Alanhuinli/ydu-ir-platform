@@ -4,7 +4,7 @@ import {
   signSessionToken,
   verifyPassword,
 } from '@/lib/security';
-import { appendAuditLog, getStore, resolveUserPermissions, toSafeUser } from '@/lib/store';
+import { appendAuditLogToStore, loadStore, resolveUserPermissions, saveStore, toSafeUser } from '@/lib/store';
 
 export async function POST(req: Request) {
   try {
@@ -16,7 +16,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: '請輸入帳號與密碼' }, { status: 400 });
     }
 
-    const store = getStore();
+    const store = await loadStore();
     const now = Date.now();
     const attempt = store.loginAttempts[username];
     if (attempt && attempt.lockedUntil > now) {
@@ -38,7 +38,7 @@ export async function POST(req: Request) {
         count: nextCount,
         lockedUntil: nextCount >= 5 ? now + 15 * 60 * 1000 : 0,
       };
-      appendAuditLog({
+      appendAuditLogToStore(store, {
         actorUsername: username || 'unknown',
         actorRole: 'ANONYMOUS',
         action: 'LOGIN_FAILED',
@@ -52,6 +52,7 @@ export async function POST(req: Request) {
           ? `帳號授權已於 ${user.expiresAt} 屆期遭攔截`
           : `密碼驗證失敗（第 ${nextCount} 次）`,
       });
+      await saveStore(store);
       return NextResponse.json(
         {
           error: isExpired
@@ -67,7 +68,7 @@ export async function POST(req: Request) {
     const safeUser = toSafeUser(user);
     const token = signSessionToken(safeUser, store.pdpaPolicy.sessionTimeoutMinutes);
 
-    appendAuditLog({
+    appendAuditLogToStore(store, {
       actorUsername: safeUser.username,
       actorRole: safeUser.role,
       action: 'LOGIN_SUCCESS',
@@ -75,6 +76,7 @@ export async function POST(req: Request) {
       severity: 'INFO',
       details: `${safeUser.displayName} (${safeUser.role}) 通過 scrypt 驗證並簽發 HttpOnly HMAC 會話憑證`,
     });
+    await saveStore(store);
 
     const res = NextResponse.json({
       user: safeUser,

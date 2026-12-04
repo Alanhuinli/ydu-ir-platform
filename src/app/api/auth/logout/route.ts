@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server';
 import { getServerSession } from '@/lib/authServer';
 import { SESSION_COOKIE_NAME } from '@/lib/security';
-import { appendAuditLog } from '@/lib/store';
+import { appendAndSaveAuditLog } from '@/lib/store';
 
 export async function POST() {
   const session = getServerSession();
   if (session) {
-    appendAuditLog({
+    await appendAndSaveAuditLog({
       actorUsername: session.username,
       actorRole: session.role,
       action: 'LOGOUT',

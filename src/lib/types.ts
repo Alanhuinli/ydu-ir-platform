@@ -64,7 +64,9 @@ export interface AuditLogEntry {
     | 'PII_MASKED'
     | 'AI_ANALYZE'
     | 'EXPORT_DATA'
+    | 'USER_CREATED'
     | 'USER_UPDATED'
+    | 'USER_DELETED'
     | 'POLICY_UPDATED'
     | 'ACCESS_DENIED';
   target: string;
