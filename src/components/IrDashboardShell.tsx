@@ -45,6 +45,7 @@ import {
   Calendar,
   Filter,
   Search,
+  BookOpen,
 } from 'lucide-react';
 
 type TabId = 'overview' | 'retention' | 'enrollment' | 'knowledge' | 'ingest' | 'ai' | 'admin';
@@ -105,6 +106,7 @@ export const IrDashboardShell: React.FC = () => {
   const [loadingSwitch, setLoadingSwitch] = useState(false);
   const [globalSearchInput, setGlobalSearchInput] = useState('');
   const [knowledgeQuerySeed, setKnowledgeQuerySeed] = useState('');
+  const [knowledgeInitialMode, setKnowledgeInitialMode] = useState<'search_ai' | 'manage_kb'>('search_ai');
   const globalSearchInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -266,13 +268,13 @@ export const IrDashboardShell: React.FC = () => {
 
   const tabs: { id: TabId; label: string; icon: React.ReactNode; locked?: boolean }[] = [
     { id: 'overview', label: '校務研究總覽', icon: <BarChart3 className="w-4 h-4" /> },
-    { id: 'retention', label: '休退學預警與留任', icon: <AlertTriangle className="w-4 h-4" /> },
-    { id: 'enrollment', label: '招生生源與辦學成效', icon: <GraduationCap className="w-4 h-4" /> },
     {
       id: 'knowledge',
       label: `站內檢索與知識庫 (${(payload.knowledgeDocs || []).length})`,
       icon: <Search className="w-4 h-4" />,
     },
+    { id: 'retention', label: '休退學預警與留任', icon: <AlertTriangle className="w-4 h-4" /> },
+    { id: 'enrollment', label: '招生生源與辦學成效', icon: <GraduationCap className="w-4 h-4" /> },
     {
       id: 'ingest',
       label: '多源資料蒐集 (PDPA)',
@@ -503,6 +505,61 @@ export const IrDashboardShell: React.FC = () => {
           </div>
         )}
 
+        {/* Prominent Global Site Search & Knowledge Hub Omnibox Bar */}
+        {activeTab !== 'knowledge' && (
+          <section className="ir-card p-3.5 sm:p-4 border-l-4 border-l-amber-400 bg-gradient-to-r from-white via-teal-50/40 to-white shadow-sm">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setKnowledgeQuerySeed(globalSearchInput.trim());
+                setKnowledgeInitialMode('search_ai');
+                setActiveTab('knowledge');
+              }}
+              className="flex flex-col md:flex-row items-stretch md:items-center gap-2.5"
+            >
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0B1F3A] text-amber-300 text-xs font-extrabold">
+                  <Search className="w-3.5 h-3.5" />
+                  站內知識與數據檢索
+                </span>
+              </div>
+
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-[#0F766E] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  ref={globalSearchInputRef}
+                  type="search"
+                  value={globalSearchInput}
+                  onChange={(e) => setGlobalSearchInput(e.target.value)}
+                  placeholder="輸入關鍵字搜尋全站知識庫、已匯入資料、系所指標、教育部表冊（按 Enter 或 Ctrl+K 檢索，並可用 AI 轉成圖表／表單／摘要）..."
+                  className="w-full pl-10 pr-3.5 py-2 text-xs sm:text-sm border-2 border-teal-600/30 rounded-xl bg-white focus:outline-none focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/20 font-medium text-slate-900"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-extrabold shadow-sm cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-amber-200" />
+                  檢索 ＆ AI 整理圖表／摘要
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setKnowledgeInitialMode('manage_kb');
+                    setActiveTab('knowledge');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer"
+                >
+                  <BookOpen className="w-3.5 h-3.5 text-[#0F766E]" />
+                  知識庫管理 ({(payload.knowledgeDocs || []).length})
+                </button>
+              </div>
+            </form>
+          </section>
+        )}
+
         {/* Sticky Navigation & Power BI Interactive Slicer Ribbon */}
         <section className="ir-card p-3.5 sticky top-2 z-20 backdrop-blur-md bg-white/95 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -513,7 +570,10 @@ export const IrDashboardShell: React.FC = () => {
                   <button
                     key={tab.id}
                     type="button"
-                    onClick={() => setActiveTab(tab.id)}
+                    onClick={() => {
+                      if (tab.id === 'knowledge') setKnowledgeInitialMode('search_ai');
+                      setActiveTab(tab.id);
+                    }}
                     className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-[13px] font-bold transition-all cursor-pointer ${
                       active
                         ? 'bg-[#0F766E] text-white shadow-sm'
@@ -528,37 +588,16 @@ export const IrDashboardShell: React.FC = () => {
               })}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  setKnowledgeQuerySeed(globalSearchInput.trim());
-                  setActiveTab('knowledge');
-                }}
-                className="relative flex items-center"
+            {hasCustomFilter && (activeTab === 'overview' || activeTab === 'retention' || activeTab === 'enrollment') && (
+              <button
+                type="button"
+                onClick={handleResetSlicers}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-bold transition-colors cursor-pointer"
               >
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 pointer-events-none" />
-                <input
-                  ref={globalSearchInputRef}
-                  type="search"
-                  value={globalSearchInput}
-                  onChange={(e) => setGlobalSearchInput(e.target.value)}
-                  placeholder="全站知識與數據檢索 (Ctrl+K)..."
-                  className="pl-8 pr-3 py-1.5 w-52 sm:w-60 text-xs border border-slate-300 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/25"
-                />
-              </form>
-
-              {hasCustomFilter && (activeTab === 'overview' || activeTab === 'retention' || activeTab === 'enrollment') && (
-                <button
-                  type="button"
-                  onClick={handleResetSlicers}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-bold transition-colors cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  重設全部篩選
-                </button>
-              )}
-            </div>
+                <RotateCcw className="w-3.5 h-3.5" />
+                重設全部篩選
+              </button>
+            )}
           </div>
 
           {/* Power BI Style Multi-Dimensional Slicer Dock */}
@@ -709,6 +748,7 @@ export const IrDashboardShell: React.FC = () => {
           {activeTab === 'knowledge' && (
             <KnowledgeHubModule
               initialQuery={knowledgeQuerySeed}
+              initialMode={knowledgeInitialMode}
               initialDocs={payload.knowledgeDocs || []}
               rlsScope={payload.rlsScope}
               userCollegeScope={previewUser ? previewUser.collegeScope : auth.user.collegeScope}

@@ -46,6 +46,7 @@ import {
 
 interface KnowledgeHubModuleProps {
   initialQuery?: string;
+  initialMode?: 'search_ai' | 'manage_kb';
   initialDocs: KnowledgeDocument[];
   rlsScope: string;
   userCollegeScope: string | null;
@@ -133,6 +134,7 @@ function highlightMatches(text: string, query: string): React.ReactNode {
 
 export const KnowledgeHubModule: React.FC<KnowledgeHubModuleProps> = ({
   initialQuery = '',
+  initialMode = 'search_ai',
   initialDocs,
   rlsScope,
   userCollegeScope,
@@ -142,7 +144,7 @@ export const KnowledgeHubModule: React.FC<KnowledgeHubModuleProps> = ({
   onKnowledgeMutated,
 }) => {
   // Top view mode: Search & AI Studio vs Knowledge Base Management
-  const [hubMode, setHubMode] = useState<'search_ai' | 'manage_kb'>('search_ai');
+  const [hubMode, setHubMode] = useState<'search_ai' | 'manage_kb'>(initialMode);
 
   // Search state
   const [query, setQuery] = useState(initialQuery);
@@ -210,9 +212,12 @@ export const KnowledgeHubModule: React.FC<KnowledgeHubModuleProps> = ({
   }, [initialDocs]);
 
   useEffect(() => {
+    setHubMode(initialMode);
+  }, [initialMode]);
+
+  useEffect(() => {
     if (initialQuery !== undefined) {
       setQuery(initialQuery);
-      setHubMode('search_ai');
     }
   }, [initialQuery]);
 
