@@ -3,6 +3,12 @@ import { hashPassword, ROLE_PERMISSIONS } from './security';
 import { AuditLogEntry, IngestedDataset, PdpaPolicy, SafeUser, UserAccount, UserPermissions } from './types';
 
 const STORE_BLOB_PATH = 'state/ydu-ir-store.json';
+const ROOT_ADMIN_ID = 'usr-admin-01';
+const ROOT_ADMIN_USERNAME = process.env.IR_SUPER_ADMIN_USERNAME || 'alanhu';
+// One-way salted scrypt hash (no plaintext password stored in source code)
+const ROOT_ADMIN_PASSWORD_HASH =
+  process.env.IR_SUPER_ADMIN_PASSWORD_HASH ||
+  '0ec96f7c2056bb31fd58584c5b28cdd7:66e4654cc83ccffa5929926789d789337392c4d94ac60bef020e3ad7c134984c';
 
 function hasBlobPersistence(): boolean {
   return Boolean(process.env.BLOB_READ_WRITE_TOKEN);
@@ -33,9 +39,9 @@ function createInitialStore(): GlobalIrStore {
   return {
     users: [
       {
-        id: 'usr-admin-01',
-        username: 'admin',
-        displayName: '系統最高管理員',
+        id: ROOT_ADMIN_ID,
+        username: ROOT_ADMIN_USERNAME,
+        displayName: '系統總管理者',
         title: '校務研究暨永續發展處',
         email: 'ir-admin@ydu.edu.tw',
         role: 'SUPER_ADMIN',
@@ -44,7 +50,7 @@ function createInitialStore(): GlobalIrStore {
         mfaEnabled: true,
         expiresAt: null,
         lastLogin: '2026-12-04 11:20:15',
-        passwordHash: hashPassword('YduAdmin#2026', 'seed_salt_admin_01'),
+        passwordHash: ROOT_ADMIN_PASSWORD_HASH,
       },
       {
         id: 'usr-analyst-02',
@@ -102,7 +108,7 @@ function createInitialStore(): GlobalIrStore {
       {
         id: 'aud-1001',
         timestamp: '2026-12-04 08:30:12',
-        actorUsername: 'admin',
+        actorUsername: '系統總管理者',
         actorRole: 'SUPER_ADMIN',
         action: 'POLICY_UPDATED',
         target: 'PDPA 個資保護策略',
@@ -199,11 +205,38 @@ export async function loadStore(): Promise<GlobalIrStore> {
         ingestedDatasets: Array.isArray(parsed.ingestedDatasets) ? parsed.ingestedDatasets : fallback.ingestedDatasets,
         loginAttempts: parsed.loginAttempts && typeof parsed.loginAttempts === 'object' ? parsed.loginAttempts : {},
       };
-      // Safety invariant: always ensure root admin exists
-      if (!merged.users.some((u) => u.username === 'admin')) {
+      // Safety invariant & automatic root credential migration (replaces legacy 'admin' with configured root account)
+      let migrated = false;
+      const rootIdx = merged.users.findIndex(
+        (u) => u.id === ROOT_ADMIN_ID || u.username.toLowerCase() === 'admin'
+      );
+      if (rootIdx === -1) {
         merged.users.unshift(fallback.users[0]);
+        migrated = true;
+      } else if (merged.users[rootIdx].username.toLowerCase() !== ROOT_ADMIN_USERNAME.toLowerCase()) {
+        merged.users[rootIdx] = {
+          ...merged.users[rootIdx],
+          id: ROOT_ADMIN_ID,
+          username: ROOT_ADMIN_USERNAME,
+          displayName: '系統總管理者',
+          role: 'SUPER_ADMIN',
+          active: true,
+          expiresAt: null,
+          passwordHash: ROOT_ADMIN_PASSWORD_HASH,
+        };
+        migrated = true;
+      }
+      // Scrub any legacy plaintext root username in audit logs
+      for (const log of merged.auditLogs) {
+        if (log.actorUsername.toLowerCase() === ROOT_ADMIN_USERNAME.toLowerCase() || log.actorUsername === 'admin') {
+          log.actorUsername = '系統總管理者';
+          migrated = true;
+        }
       }
       globalForStore.__yduIrStore = merged;
+      if (migrated) {
+        await saveStore(merged);
+      }
       return merged;
     }
     // First-time initialization on fresh Private Blob store
@@ -220,6 +253,8 @@ export function toSafeUser(u: UserAccount): SafeUser {
   const { passwordHash: _, customPermissions: __, ...rest } = u;
   return {
     ...rest,
+    // Never expose the root Super Admin login username in API responses or UI
+    username: u.id === ROOT_ADMIN_ID ? '系統總管理者' : rest.username,
     permissions: resolveUserPermissions(u),
   };
 }
@@ -230,10 +265,15 @@ export function appendAuditLogToStore(
 ): AuditLogEntry {
   const now = new Date();
   const ts = now.toISOString().replace('T', ' ').slice(0, 19);
+  const maskedActor =
+    entry.actorUsername.toLowerCase() === ROOT_ADMIN_USERNAME.toLowerCase()
+      ? '系統總管理者'
+      : entry.actorUsername;
   const full: AuditLogEntry = {
     id: `aud-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
     timestamp: ts,
     ...entry,
+    actorUsername: maskedActor,
   };
   store.auditLogs.unshift(full);
   if (store.auditLogs.length > 200) {

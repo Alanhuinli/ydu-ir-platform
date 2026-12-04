@@ -97,8 +97,9 @@ export async function PATCH(req: Request) {
     const store = ctx.store;
     const target = store.users.find((u) => u.id === body.id);
     if (!target) return NextResponse.json({ error: '找不到指定帳號' }, { status: 404 });
-    if (target.username === 'admin' && body.active === false) {
-      return NextResponse.json({ error: '不可停用主總管理者帳號 (admin)' }, { status: 400 });
+    const isRoot = target.id === 'usr-admin-01';
+    if (isRoot && body.active === false) {
+      return NextResponse.json({ error: '不可停用主總管理者帳號' }, { status: 400 });
     }
 
     const changes: string[] = [];
@@ -106,7 +107,7 @@ export async function PATCH(req: Request) {
       target.active = body.active;
       changes.push(`active=${body.active}`);
     }
-    if (body.role && target.username !== 'admin') {
+    if (body.role && !isRoot) {
       target.role = body.role as RoleId;
       target.customPermissions = undefined; // reset overrides when switching role preset
       changes.push(`role=${body.role}`);
@@ -119,7 +120,7 @@ export async function PATCH(req: Request) {
       target.expiresAt = body.expiresAt ? String(body.expiresAt) : null;
       changes.push(`expiresAt=${target.expiresAt || '永久'}`);
     }
-    if (body.customPermissions && typeof body.customPermissions === 'object' && target.username !== 'admin') {
+    if (body.customPermissions && typeof body.customPermissions === 'object' && !isRoot) {
       target.customPermissions = {
         ...(target.customPermissions || {}),
         ...body.customPermissions,
@@ -134,11 +135,12 @@ export async function PATCH(req: Request) {
       changes.push('passwordReset=true');
     }
 
+    const safeTargetLabel = isRoot ? '系統總管理者主帳號' : target.username;
     appendAuditLogToStore(store, {
       actorUsername: ctx.session.username,
       actorRole: ctx.session.role,
       action: 'USER_UPDATED',
-      target: `變更帳號授權 ${target.username}`,
+      target: `變更帳號授權 ${safeTargetLabel}`,
       severity: 'WARNING',
       details: `總管理者異動授權設定：${changes.join(', ')}`,
     });
@@ -161,8 +163,8 @@ export async function DELETE(req: Request) {
   const store = ctx.store;
   const idx = store.users.findIndex((u) => u.id === id);
   if (idx === -1) return NextResponse.json({ error: '找不到帳號' }, { status: 404 });
-  if (store.users[idx].username === 'admin') {
-    return NextResponse.json({ error: '不可刪除主總管理者帳號 (admin)' }, { status: 400 });
+  if (store.users[idx].id === 'usr-admin-01') {
+    return NextResponse.json({ error: '不可刪除主總管理者帳號' }, { status: 400 });
   }
   const removed = store.users.splice(idx, 1)[0];
   appendAuditLogToStore(store, {

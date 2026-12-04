@@ -269,12 +269,14 @@ export const AdminSecurityModule: React.FC<AdminSecurityModuleProps> = ({
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {users.map((u) => {
-                    const isRoot = u.username === 'admin';
+                    const isRoot = u.id === 'usr-admin-01';
                     return (
                       <tr key={u.id} className={u.active ? 'hover:bg-slate-50' : 'bg-rose-50/30 opacity-75'}>
                         <td className="py-3 px-2 align-top">
                           <div className="font-bold text-slate-900">{u.displayName}</div>
-                          <div className="text-[11px] font-mono text-[#0F766E] font-semibold">{u.username}</div>
+                          <div className="text-[11px] font-mono text-[#0F766E] font-semibold">
+                            {isRoot ? '受保護主帳號（已隱藏）' : u.username}
+                          </div>
                           <div className="text-[10.5px] text-slate-500">{u.title}</div>
                         </td>
                         <td className="py-3 px-2 align-top space-y-1.5">
