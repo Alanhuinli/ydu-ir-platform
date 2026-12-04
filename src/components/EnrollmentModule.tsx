@@ -1,0 +1,210 @@
+'use client';
+
+import React, { useMemo, useState } from 'react';
+import { DepartmentMetric } from '@/lib/types';
+import { EChartBox } from './EChartBox';
+
+interface EnrollmentModuleProps {
+  departments: DepartmentMetric[];
+  studentOrigins: { region: string; count: number; type: string }[];
+}
+
+export const EnrollmentModule: React.FC<EnrollmentModuleProps> = ({
+  departments,
+  studentOrigins,
+}) => {
+  const [sortBy, setSortBy] = useState<'enrolled' | 'registrationRate' | 'licensePassRate' | 'employmentRate'>('enrolled');
+
+  const originOption = useMemo(() => {
+    const rev = [...studentOrigins].reverse();
+    return {
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        backgroundColor: 'rgba(15, 23, 42, 0.94)',
+        borderWidth: 0,
+        textStyle: { color: '#fff', fontSize: 12 },
+      },
+      grid: { left: 132, right: 36, top: 16, bottom: 26 },
+      xAxis: {
+        type: 'value',
+        axisLabel: { fontSize: 11, color: '#64748B' },
+        splitLine: { lineStyle: { color: '#F1F5F9', type: 'dashed' } },
+      },
+      yAxis: {
+        type: 'category',
+        data: rev.map((r) => r.region),
+        axisLabel: { fontSize: 11, color: '#1E293B' },
+      },
+      series: [
+        {
+          name: '學生人數',
+          type: 'bar',
+          barMaxWidth: 18,
+          data: rev.map((r) => ({
+            value: r.count,
+            itemStyle: {
+              color: r.type === '境外生' ? '#0D9488' : '#1E3A8A',
+              borderRadius: [0, 4, 4, 0],
+            },
+          })),
+          label: { show: true, position: 'right', fontSize: 10.5, color: '#334155' },
+        },
+      ],
+    };
+  }, [studentOrigins]);
+
+  const outcomeOption = useMemo(() => {
+    return {
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        backgroundColor: 'rgba(15, 23, 42, 0.94)',
+        borderWidth: 0,
+        textStyle: { color: '#fff', fontSize: 12 },
+      },
+      legend: { top: 0, textStyle: { fontSize: 11.5, color: '#475569' } },
+      grid: { left: 48, right: 18, top: 34, bottom: 62 },
+      xAxis: {
+        type: 'category',
+        data: departments.map((d) => d.name.replace('(所)', '').replace('(進修轉型)', '')),
+        axisLabel: { fontSize: 10.5, color: '#334155', rotate: 28 },
+      },
+      yAxis: {
+        type: 'value',
+        min: 50,
+        max: 100,
+        axisLabel: { fontSize: 11, color: '#64748B', formatter: '{value}%' },
+        splitLine: { lineStyle: { color: '#F1F5F9', type: 'dashed' } },
+      },
+      series: [
+        {
+          name: '專業證照取得率 (%)',
+          type: 'bar',
+          data: departments.map((d) => d.licensePassRate),
+          itemStyle: { color: '#2563EB', borderRadius: [3, 3, 0, 0] },
+        },
+        {
+          name: '企業實習留任率 (%)',
+          type: 'bar',
+          data: departments.map((d) => d.internshipRetentionRate),
+          itemStyle: { color: '#0D9488', borderRadius: [3, 3, 0, 0] },
+        },
+        {
+          name: '畢業就業／升學率 (%)',
+          type: 'line',
+          smooth: true,
+          lineStyle: { width: 2.5, color: '#D97706' },
+          itemStyle: { color: '#D97706' },
+          data: departments.map((d) => d.employmentRate),
+        },
+      ],
+    };
+  }, [departments]);
+
+  const sortedDepts = useMemo(() => {
+    return [...departments].sort((a, b) => b[sortBy] - a[sortBy]);
+  }, [departments, sortBy]);
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div className="lg:col-span-5 ir-card p-4">
+          <h3 className="text-[15px] font-bold text-slate-900">
+            🌍 境內縣市與新南向境外生源分佈（升級取代 校務研究分析.qvw）
+          </h3>
+          <p className="text-xs text-slate-500 mb-2">
+            深藍為本國生源（苗栗/台中/新竹核心）、青綠為境外學位生源（越南/印尼產學專班）
+          </p>
+          <EChartBox option={originOption} height={350} />
+        </div>
+
+        <div className="lg:col-span-7 ir-card p-4">
+          <h3 className="text-[15px] font-bold text-slate-900">
+            🎓 各系所辦學成效對比：證照取得率、實習留任率與就業率
+          </h3>
+          <p className="text-xs text-slate-500 mb-2">
+            多維度檢視各系實務技職人才培育成果與產業鏈結表現
+          </p>
+          <EChartBox option={outcomeOption} height={350} />
+        </div>
+      </div>
+
+      {/* Department Performance Scorecard */}
+      <div className="ir-card p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h3 className="text-[15px] font-bold text-slate-900">
+              📋 育達科技大學各院系辦學績效計分卡
+            </h3>
+            <p className="text-xs text-slate-500">
+              支援依學生規模、註冊率、證照率或就業率快速排序檢視
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                ['enrolled', '依在學人數'],
+                ['registrationRate', '依註冊率'],
+                ['licensePassRate', '依證照率'],
+                ['employmentRate', '依就業率'],
+              ] as const
+            ).map(([k, lbl]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setSortBy(k)}
+                className={`px-2.5 py-1 text-xs rounded-md font-semibold cursor-pointer ${
+                  sortBy === k ? 'bg-[#0B1F3A] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs text-right border-collapse">
+            <thead>
+              <tr className="bg-slate-50 border-y border-slate-200 text-slate-600">
+                <th className="py-2.5 px-2.5 text-left">學院</th>
+                <th className="py-2.5 px-2 text-left">系所名稱</th>
+                <th className="py-2.5 px-2">在學人數</th>
+                <th className="py-2.5 px-2">境外生</th>
+                <th className="py-2.5 px-2">新生註冊率</th>
+                <th className="py-2.5 px-2">就學穩定率</th>
+                <th className="py-2.5 px-2">休退學率</th>
+                <th className="py-2.5 px-2">證照取得率</th>
+                <th className="py-2.5 px-2">實習留任率</th>
+                <th className="py-2.5 px-2">就業升學率</th>
+                <th className="py-2.5 px-2">滿意度</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {sortedDepts.map((d) => (
+                <tr key={d.id} className="hover:bg-slate-50">
+                  <td className="py-2 px-2.5 text-left text-slate-500">{d.college}</td>
+                  <td className="py-2 px-2 text-left font-bold text-slate-900">{d.name}</td>
+                  <td className="py-2 px-2 font-semibold">{d.enrolled}</td>
+                  <td className="py-2 px-2 text-teal-700 font-medium">{d.international}</td>
+                  <td className={`py-2 px-2 font-bold ${d.registrationRate >= 78 ? 'text-emerald-700' : d.registrationRate < 73 ? 'text-rose-600' : 'text-slate-800'}`}>
+                    {d.registrationRate}%
+                  </td>
+                  <td className="py-2 px-2">{d.stabilityRate}%</td>
+                  <td className={`py-2 px-2 font-semibold ${d.dropoutRate >= 11 ? 'text-rose-600' : 'text-slate-700'}`}>
+                    {d.dropoutRate}%
+                  </td>
+                  <td className="py-2 px-2 text-blue-700 font-medium">{d.licensePassRate}%</td>
+                  <td className="py-2 px-2 text-teal-700">{d.internshipRetentionRate}%</td>
+                  <td className="py-2 px-2 font-bold text-emerald-700">{d.employmentRate}%</td>
+                  <td className="py-2 px-2 text-amber-700 font-semibold">{d.satisfactionScore} / 5</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+};
