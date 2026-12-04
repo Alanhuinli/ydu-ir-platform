@@ -1,9 +1,8 @@
 import { NextResponse } from 'next/server';
 import { getActiveSessionContext } from '@/lib/authServer';
 import { formatKProtectedCount } from '@/lib/security';
-import { resolveUserPermissions, toSafeUser } from '@/lib/store';
+import { getMergedAnnualTrends, resolveUserPermissions, toSafeUser } from '@/lib/store';
 import {
-  YDU_ANNUAL_TRENDS,
   YDU_DEPARTMENTS,
   YDU_EARLY_WARNINGS,
   YDU_META,
@@ -52,7 +51,7 @@ export async function GET(req: Request) {
     rlsScope: effectiveCollegeScope || '全校（三大學院・10 系所）',
     pdpaPolicy: store.pdpaPolicy,
     departments: departmentsWithProtection,
-    annualTrends: YDU_ANNUAL_TRENDS,
+    annualTrends: getMergedAnnualTrends(store),
     retentionReasons: YDU_RETENTION_REASONS,
     studentOrigins: YDU_STUDENT_ORIGINS,
     earlyWarnings: scopedWarnings,

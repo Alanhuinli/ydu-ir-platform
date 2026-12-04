@@ -2,7 +2,10 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  applySemesterToDepartments,
+  applySemesterToReasons,
   formatAcademicYearLabel,
+  formatPeriodShortTag,
   projectDepartmentsForYear,
   projectOriginsForYear,
   projectReasonsForYear,
@@ -16,6 +19,7 @@ import {
   RetentionReason,
   RoleId,
   SafeUser,
+  SemesterCode,
 } from '@/lib/types';
 import { LoginPortal } from './LoginPortal';
 import { OverviewModule } from './OverviewModule';
@@ -88,6 +92,7 @@ export const IrDashboardShell: React.FC = () => {
   const [payload, setPayload] = useState<OverviewPayload | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>('overview');
   const [selectedYear, setSelectedYear] = useState<number>(114);
+  const [selectedSemester, setSelectedSemester] = useState<SemesterCode>('ALL');
   const [selectedCollege, setSelectedCollege] = useState<string>('全部學院');
   const [selectedDepartment, setSelectedDepartment] = useState<string>('全部系所');
   const [switchMenuOpen, setSwitchMenuOpen] = useState(false);
@@ -180,30 +185,33 @@ export const IrDashboardShell: React.FC = () => {
 
   const yearDepartments = useMemo(() => {
     if (!payload) return [];
-    return projectDepartmentsForYear(
+    const projected = projectDepartmentsForYear(
       payload.departments,
       selectedYear,
       payload.annualTrends,
       isFullSchoolScope
     );
-  }, [payload, selectedYear, isFullSchoolScope]);
+    return applySemesterToDepartments(projected, selectedSemester);
+  }, [payload, selectedYear, selectedSemester, isFullSchoolScope]);
 
   const prevYearDepartments = useMemo(() => {
     if (!payload) return [];
     const prevExists = payload.annualTrends.some((t) => t.rocYear === selectedYear - 1);
     if (!prevExists) return [];
-    return projectDepartmentsForYear(
+    const projected = projectDepartmentsForYear(
       payload.departments,
       selectedYear - 1,
       payload.annualTrends,
       isFullSchoolScope
     );
-  }, [payload, selectedYear, isFullSchoolScope]);
+    return applySemesterToDepartments(projected, selectedSemester);
+  }, [payload, selectedYear, selectedSemester, isFullSchoolScope]);
 
   const yearReasons = useMemo(() => {
     if (!payload) return [];
-    return projectReasonsForYear(payload.retentionReasons, selectedYear, payload.annualTrends);
-  }, [payload, selectedYear]);
+    const projected = projectReasonsForYear(payload.retentionReasons, selectedYear, payload.annualTrends);
+    return applySemesterToReasons(projected, selectedSemester);
+  }, [payload, selectedYear, selectedSemester]);
 
   const yearOrigins = useMemo(() => {
     if (!payload) return [];
@@ -266,12 +274,16 @@ export const IrDashboardShell: React.FC = () => {
 
   const handleResetSlicers = () => {
     setSelectedYear(114);
+    setSelectedSemester('ALL');
     setSelectedCollege('全部學院');
     setSelectedDepartment('全部系所');
   };
 
   const hasCustomFilter =
-    selectedYear !== 114 || selectedCollege !== '全部學院' || selectedDepartment !== '全部系所';
+    selectedYear !== 114 ||
+    selectedSemester !== 'ALL' ||
+    selectedCollege !== '全部學院' ||
+    selectedDepartment !== '全部系所';
 
   return (
     <div className="min-h-screen bg-[#F4F6F9] pb-12">
@@ -489,29 +501,58 @@ export const IrDashboardShell: React.FC = () => {
           {/* Power BI Style Multi-Dimensional Slicer Dock */}
           {(activeTab === 'overview' || activeTab === 'retention' || activeTab === 'enrollment') && (
             <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-              {/* Year Tile Slicer */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="inline-flex items-center gap-1 text-xs font-extrabold text-slate-700 mr-1">
-                  <Calendar className="w-3.5 h-3.5 text-[#0F766E]" />
-                  學年度切片器：
-                </span>
-                {availableYears.map((yr) => {
-                  const active = selectedYear === yr;
-                  return (
-                    <button
-                      key={yr}
-                      type="button"
-                      onClick={() => setSelectedYear(yr)}
-                      className={`px-2.5 py-1 rounded-md text-xs font-bold transition-all cursor-pointer ${
-                        active
-                          ? 'bg-[#0B1F3A] text-amber-300 shadow-sm ring-1 ring-[#0B1F3A]'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                      }`}
-                    >
-                      {yr}學年
-                    </button>
-                  );
-                })}
+              {/* Year & Semester Tile Slicers */}
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 text-xs font-extrabold text-slate-700 mr-1">
+                    <Calendar className="w-3.5 h-3.5 text-[#0F766E]" />
+                    學年度：
+                  </span>
+                  {availableYears.map((yr) => {
+                    const active = selectedYear === yr;
+                    return (
+                      <button
+                        key={yr}
+                        type="button"
+                        onClick={() => setSelectedYear(yr)}
+                        className={`px-2.5 py-1 rounded-md text-xs font-bold transition-all cursor-pointer ${
+                          active
+                            ? 'bg-[#0B1F3A] text-amber-300 shadow-sm ring-1 ring-[#0B1F3A]'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        {yr}學年
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-1 pl-2 border-l border-slate-200">
+                  <span className="text-xs font-extrabold text-slate-700 mr-0.5">學期：</span>
+                  {(
+                    [
+                      ['ALL', '全學年'],
+                      ['1', '第1學期 (上)'],
+                      ['2', '第2學期 (下)'],
+                    ] as const
+                  ).map(([code, label]) => {
+                    const active = selectedSemester === code;
+                    return (
+                      <button
+                        key={code}
+                        type="button"
+                        onClick={() => setSelectedSemester(code)}
+                        className={`px-2 py-1 rounded-md text-xs font-bold transition-all cursor-pointer ${
+                          active
+                            ? 'bg-[#0F766E] text-white shadow-sm'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               {/* College + Department Cascading Slicers */}
@@ -558,6 +599,7 @@ export const IrDashboardShell: React.FC = () => {
               annualTrends={payload.annualTrends}
               rlsScope={payload.rlsScope}
               selectedYear={selectedYear}
+              periodTag={formatPeriodShortTag(selectedYear, selectedSemester)}
               onSelectYear={setSelectedYear}
               selectedCollege={selectedCollege}
               onSelectCollege={handleCollegeChange}
@@ -596,9 +638,14 @@ export const IrDashboardShell: React.FC = () => {
               canIngest={effectivePermissions.canIngestData}
               pdpaPolicy={auth.pdpaPolicy}
               datasets={payload.ingestedDatasets}
+              annualTrends={payload.annualTrends}
               onDatasetsChange={(next) =>
                 setPayload((prev) => (prev ? { ...prev, ingestedDatasets: next } : prev))
               }
+              onAnnualTrendsChange={(nextTrends, autoSelectYear) => {
+                setPayload((prev) => (prev ? { ...prev, annualTrends: nextTrends } : prev));
+                if (autoSelectYear) setSelectedYear(autoSelectYear);
+              }}
             />
           )}
           {activeTab === 'ai' && (

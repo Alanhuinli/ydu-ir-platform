@@ -1,4 +1,5 @@
 export type RoleId = 'SUPER_ADMIN' | 'IR_ANALYST' | 'DEAN_CHAIR' | 'BI_READER';
+export type SemesterCode = 'ALL' | '1' | '2';
 
 export interface UserPermissions {
   canViewOverview: boolean;
@@ -131,6 +132,11 @@ export interface IngestedDataset {
   id: string;
   name: string;
   category: '休退學異動' | '招生與註冊' | '學習成效與問卷' | '產學與證照';
+  academicYear: number; // e.g., 114, 115
+  semester: SemesterCode; // 'ALL' | '1' | '2'
+  unitName?: string; // 提報行政或教學單位
+  snapshotDate?: string; // 資料基準日 YYYY-MM-DD (e.g. 10/15 or 3/15)
+  blobPartitionPath?: string; // e.g. datasets/115/1/ds-xxx.json
   uploadedBy: string;
   uploadedAt: string;
   rowCount: number;

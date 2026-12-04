@@ -1,22 +1,35 @@
 'use client';
 
-import React, { useState } from 'react';
-import { IngestedDataset, PdpaPolicy } from '@/lib/types';
+import React, { useMemo, useState } from 'react';
+import { AcademicYearTrend, IngestedDataset, PdpaPolicy, SemesterCode } from '@/lib/types';
 import { YDU_UNIT_DATA_BLUEPRINTS, UnitDataBlueprint } from '@/lib/moeDataCatalog';
-import { Upload, ShieldCheck, FileSpreadsheet, Lock, CheckCircle2, AlertTriangle, Download, Database } from 'lucide-react';
+import {
+  Upload,
+  ShieldCheck,
+  FileSpreadsheet,
+  Lock,
+  CheckCircle2,
+  AlertTriangle,
+  Download,
+  Database,
+  CalendarPlus,
+  FolderTree,
+} from 'lucide-react';
 
 interface DataIngestModuleProps {
   canIngest: boolean;
   pdpaPolicy: PdpaPolicy;
   datasets: IngestedDataset[];
+  annualTrends: AcademicYearTrend[];
   onDatasetsChange: (next: IngestedDataset[]) => void;
+  onAnnualTrendsChange: (next: AcademicYearTrend[], autoSelectYear?: number) => void;
 }
 
-const SAMPLE_PII_CSV = `學年度,學院,系所,學號,學生姓名,身分證字號,聯絡手機,電子郵件,狀態,休退人數
-114,休閒創意學院,餐旅經營系,11401001,王大明,K123456789,0912-345-678,daming@ydu.edu.tw,期中預警,3
-114,科技創新學院,資訊管理系(所),11402015,陳小芳,K223456781,0928-111-222,fang@ydu.edu.tw,缺曠觀察,8
-114,人文管理學院,幼兒保育系,11403009,林志遠,A129876543,0955-888-999,zhiyuan@ydu.edu.tw,工讀輔導,2
-114,科技創新學院,物聯網工程與應用學位學程,11404022,阮文雄,F180012345,0977-654-321,hung@ydu.edu.tw,華語銜接,6`;
+const SAMPLE_PII_CSV = `學年度,學期,學院,系所,學號,學生姓名,身分證字號,聯絡手機,電子郵件,狀態,休退人數
+115,第1學期,休閒創意學院,餐旅經營系,11501001,王大明,K123456789,0912-345-678,daming@ydu.edu.tw,期中預警,3
+115,第1學期,科技創新學院,資訊管理系(所),11502015,陳小芳,K223456781,0928-111-222,fang@ydu.edu.tw,缺曠觀察,8
+115,第1學期,人文管理學院,幼兒保育系,11503009,林志遠,A129876543,0955-888-999,zhiyuan@ydu.edu.tw,工讀輔導,2
+115,第1學期,科技創新學院,物聯網工程與應用學位學程,11504022,阮文雄,F180012345,0977-654-321,hung@ydu.edu.tw,華語銜接,6`;
 
 function parseCsvText(text: string): Record<string, string | number>[] {
   const lines = text
@@ -40,31 +53,122 @@ export const DataIngestModule: React.FC<DataIngestModuleProps> = ({
   canIngest,
   pdpaPolicy,
   datasets,
+  annualTrends,
   onDatasetsChange,
+  onAnnualTrendsChange,
 }) => {
+  const maxExistingYear = annualTrends.length
+    ? Math.max(...annualTrends.map((t) => t.rocYear))
+    : 114;
+
+  // Partition fields for CSV upload
+  const [academicYear, setAcademicYear] = useState<number>(115);
+  const [semester, setSemester] = useState<SemesterCode>('1');
+  const [unitName, setUnitName] = useState<string>('教務處');
+  const [snapshotDate, setSnapshotDate] = useState<string>('2026-10-15');
   const [category, setCategory] = useState<IngestedDataset['category']>('休退學異動');
-  const [fileName, setFileName] = useState('114-2_校務預警含個資測試檔.csv');
+  const [fileName, setFileName] = useState('115-1_校務預警含個資測試檔.csv');
   const [csvInput, setCsvInput] = useState(SAMPLE_PII_CSV);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [latestDataset, setLatestDataset] = useState<IngestedDataset | null>(datasets[0] || null);
   const [moeFilter, setMoeFilter] = useState<string>('全部');
 
+  // Registry partition filter
+  const [regYearFilter, setRegYearFilter] = useState<string>('ALL');
+  const [regSemFilter, setRegSemFilter] = useState<string>('ALL');
+
+  // New Academic Year Opening Form
+  const [showPeriodForm, setShowPeriodForm] = useState(false);
+  const [newPeriodYear, setNewPeriodYear] = useState<number>(maxExistingYear + 1);
+  const [newPeriodEnrolled, setNewPeriodEnrolled] = useState<number>(3560);
+  const [newPeriodIntl, setNewPeriodIntl] = useState<number>(1260);
+  const [newPeriodRegRate, setNewPeriodRegRate] = useState<number>(77.8);
+  const [newPeriodStabRate, setNewPeriodStabRate] = useState<number>(82.9);
+  const [newPeriodSusp, setNewPeriodSusp] = useState<number>(172);
+  const [newPeriodDrop, setNewPeriodDrop] = useState<number>(140);
+  const [savingPeriod, setSavingPeriod] = useState(false);
+
   const filteredBlueprints =
     moeFilter === '全部'
       ? YDU_UNIT_DATA_BLUEPRINTS
       : YDU_UNIT_DATA_BLUEPRINTS.filter((b) => b.moeCategory === moeFilter);
 
+  const registryYears = useMemo(
+    () => Array.from(new Set(datasets.map((d) => d.academicYear))).sort((a, b) => b - a),
+    [datasets]
+  );
+
+  const filteredDatasets = useMemo(() => {
+    return datasets.filter((ds) => {
+      if (regYearFilter !== 'ALL' && String(ds.academicYear) !== regYearFilter) return false;
+      if (regSemFilter === '1' && ds.semester !== '1') return false;
+      if (regSemFilter === '2' && ds.semester !== '2') return false;
+      if (regSemFilter === 'YEAR' && ds.semester !== 'ALL') return false;
+      return true;
+    });
+  }, [datasets, regYearFilter, regSemFilter]);
+
+  const handleYearOrSemesterChange = (nextYear: number, nextSem: SemesterCode) => {
+    setAcademicYear(nextYear);
+    setSemester(nextSem);
+    const defaultDate =
+      nextSem === '2' ? `${nextYear + 1912}-03-15` : `${nextYear + 1911}-10-15`;
+    setSnapshotDate(defaultDate);
+    const semTag = nextSem === 'ALL' ? '全學年' : nextSem;
+    setFileName((prev) => prev.replace(/^\d{3}(?:-[12]|_全學年)?_/, `${nextYear}-${semTag}_`));
+  };
+
   const loadBlueprintTemplate = (bp: UnitDataBlueprint) => {
-    setFileName(`114_${bp.unitName}_${bp.moeCategory.slice(0, 2)}標準匯入.csv`);
+    const semTag = semester === 'ALL' ? '全學年' : semester;
+    setUnitName(bp.unitName);
+    setFileName(`${academicYear}-${semTag}_${bp.unitName}_${bp.moeCategory.slice(0, 2)}標準匯入.csv`);
     setCsvInput(bp.sampleCsv);
     if (bp.moeCategory.includes('學類')) setCategory('休退學異動');
     else if (bp.moeCategory.includes('研類')) setCategory('產學與證照');
     else setCategory('學習成效與問卷');
     setFeedback({
       type: 'ok',
-      text: `已載入【${bp.unitName}】對應教育部「${bp.moeTableCodes}」標準 CSV 範本，點擊下方按鈕即可實測 PDPA 去識別化入庫！`,
+      text: `已載入【${bp.unitName}】對應教育部「${bp.moeTableCodes}」標準 CSV 範本，並套用目前分區標籤「${academicYear} 學年度 ${semester === 'ALL' ? '全學年' : `第${semester}學期`}」！`,
     });
+  };
+
+  const handleCreatePeriod = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingPeriod(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/ir/periods', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rocYear: newPeriodYear,
+          enrolled: newPeriodEnrolled,
+          international: newPeriodIntl,
+          registrationRate: newPeriodRegRate,
+          dayStabilityRate: newPeriodStabRate,
+          eveningStabilityRate: Math.min(98, Number((newPeriodStabRate + 2.3).toFixed(2))),
+          suspensionCount: newPeriodSusp,
+          dropoutCount: newPeriodDrop,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setFeedback({ type: 'err', text: json.error || '開立新學年度失敗' });
+      } else {
+        onAnnualTrendsChange(json.annualTrends, newPeriodYear);
+        handleYearOrSemesterChange(newPeriodYear, '1');
+        setShowPeriodForm(false);
+        setFeedback({
+          type: 'ok',
+          text: `已成功開立【${newPeriodYear} 學年度（${newPeriodYear + 1911}–${newPeriodYear + 1912}）】並永久寫入私有儲存空間！Power BI 學年度切片器與歷年趨勢圖已立即新增「${newPeriodYear}學年」。`,
+        });
+      }
+    } catch {
+      setFeedback({ type: 'err', text: '建立學年度分區連線異常' });
+    } finally {
+      setSavingPeriod(false);
+    }
   };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -101,17 +205,28 @@ export const DataIngestModule: React.FC<DataIngestModuleProps> = ({
       const res = await fetch('/api/ir/ingest', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: fileName, category, rows }),
+        body: JSON.stringify({
+          name: fileName,
+          category,
+          academicYear,
+          semester,
+          unitName,
+          snapshotDate,
+          rows,
+        }),
       });
       const json = await res.json();
       if (!res.ok) {
         setFeedback({ type: 'err', text: json.error || '匯入失敗' });
       } else {
         onDatasetsChange(json.allDatasets);
+        if (Array.isArray(json.annualTrends)) {
+          onAnnualTrendsChange(json.annualTrends);
+        }
         setLatestDataset(json.dataset);
         setFeedback({
           type: 'ok',
-          text: `成功入庫 ${json.dataset.rowCount} 筆！PDPA 引擎自動去識別化 ${json.dataset.piiValuesMasked} 筆個資值、k-匿名遮蔽 ${json.dataset.kSuppressedCells} 格小樣本數值，並已寫入資安稽核日誌。`,
+          text: `成功入庫至分區 [${academicYear}-${semester}]（${json.dataset.blobPartitionPath}），共 ${json.dataset.rowCount} 筆！PDPA 引擎自動去識別化 ${json.dataset.piiValuesMasked} 筆個資值、k-匿名遮蔽 ${json.dataset.kSuppressedCells} 格小樣本數值。`,
         });
       }
     } catch {
@@ -137,6 +252,117 @@ export const DataIngestModule: React.FC<DataIngestModuleProps> = ({
 
   return (
     <div className="space-y-4">
+      {/* Academic Year & Semester Partition Governance Bar */}
+      <div className="ir-card p-4 bg-gradient-to-r from-slate-900 to-[#11374F] text-white space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2 text-sm font-extrabold">
+              <FolderTree className="w-4 h-4 text-amber-300" />
+              學年度 × 學期資料分區治理（對齊教育部 10/15 上學期、3/15 下學期基準日）
+            </div>
+            <p className="text-xs text-teal-100/85 mt-0.5">
+              所有匯入資料強制以 <code className="px-1.5 py-0.5 rounded bg-white/10 text-amber-200">datasets/&lt;學年度&gt;/&lt;學期&gt;/&lt;id&gt;.json</code> 隔離存放，確保歷年與上下學期統計互不混用；開立新學年後 Power BI 切片器將即時同步新增。
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowPeriodForm((v) => !v)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer shrink-0 transition-colors"
+          >
+            <CalendarPlus className="w-4 h-4" />
+            {showPeriodForm ? '收合新學年開帳表單' : `開立新學年度（如 ${maxExistingYear + 1} 學年）`}
+          </button>
+        </div>
+
+        {showPeriodForm && (
+          <form onSubmit={handleCreatePeriod} className="pt-3 border-t border-white/15 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5 text-xs">
+            <div>
+              <label className="block text-[11px] text-teal-100 font-bold mb-1">新學年度 (民國)</label>
+              <input
+                type="number"
+                min={105}
+                max={135}
+                value={newPeriodYear}
+                onChange={(e) => setNewPeriodYear(Number(e.target.value))}
+                className="w-full px-2.5 py-1.5 rounded bg-white text-slate-900 font-bold"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-teal-100 font-bold mb-1">全校在學人數</label>
+              <input
+                type="number"
+                value={newPeriodEnrolled}
+                onChange={(e) => setNewPeriodEnrolled(Number(e.target.value))}
+                className="w-full px-2.5 py-1.5 rounded bg-white text-slate-900 font-semibold"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-teal-100 font-bold mb-1">境外學位生數</label>
+              <input
+                type="number"
+                value={newPeriodIntl}
+                onChange={(e) => setNewPeriodIntl(Number(e.target.value))}
+                className="w-full px-2.5 py-1.5 rounded bg-white text-slate-900 font-semibold"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-teal-100 font-bold mb-1">新生註冊率 (%)</label>
+              <input
+                type="number"
+                step="0.01"
+                value={newPeriodRegRate}
+                onChange={(e) => setNewPeriodRegRate(Number(e.target.value))}
+                className="w-full px-2.5 py-1.5 rounded bg-white text-slate-900 font-semibold"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-teal-100 font-bold mb-1">就學穩定率 (%)</label>
+              <input
+                type="number"
+                step="0.01"
+                value={newPeriodStabRate}
+                onChange={(e) => setNewPeriodStabRate(Number(e.target.value))}
+                className="w-full px-2.5 py-1.5 rounded bg-white text-slate-900 font-semibold"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-teal-100 font-bold mb-1">休學人次</label>
+              <input
+                type="number"
+                value={newPeriodSusp}
+                onChange={(e) => setNewPeriodSusp(Number(e.target.value))}
+                className="w-full px-2.5 py-1.5 rounded bg-white text-slate-900 font-semibold"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-teal-100 font-bold mb-1">退學人次</label>
+              <input
+                type="number"
+                value={newPeriodDrop}
+                onChange={(e) => setNewPeriodDrop(Number(e.target.value))}
+                className="w-full px-2.5 py-1.5 rounded bg-white text-slate-900 font-semibold"
+                required
+              />
+            </div>
+            <div className="flex items-end">
+              <button
+                type="submit"
+                disabled={savingPeriod}
+                className="w-full py-1.5 px-3 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold cursor-pointer disabled:opacity-50"
+              >
+                {savingPeriod ? '寫入中...' : '確認開立學年'}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+
       {/* YDU 2026/11/2 Units x MOE Database Blueprint Matrix */}
       <div className="ir-card p-5 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -240,6 +466,56 @@ export const DataIngestModule: React.FC<DataIngestModuleProps> = ({
             </button>
           </div>
 
+          {/* Mandatory Academic Year / Semester / Unit Partition Keys */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3 rounded-xl bg-teal-50/70 border border-teal-200">
+            <div>
+              <label className="block text-[11px] font-extrabold text-teal-950 mb-1">1. 歸屬學年度 *</label>
+              <input
+                type="number"
+                min={105}
+                max={135}
+                value={academicYear}
+                onChange={(e) => handleYearOrSemesterChange(Number(e.target.value), semester)}
+                className="w-full px-2.5 py-1.5 text-xs font-bold border border-teal-300 rounded-lg bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-extrabold text-teal-950 mb-1">2. 歸屬學期 *</label>
+              <select
+                value={semester}
+                onChange={(e) => handleYearOrSemesterChange(academicYear, e.target.value as SemesterCode)}
+                className="w-full px-2.5 py-1.5 text-xs font-bold border border-teal-300 rounded-lg bg-white"
+              >
+                <option value="1">第1學期（上・10/15）</option>
+                <option value="2">第2學期（下・3/15）</option>
+                <option value="ALL">全學年彙總</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-extrabold text-teal-950 mb-1">3. 提報單位</label>
+              <select
+                value={unitName}
+                onChange={(e) => setUnitName(e.target.value)}
+                className="w-full px-2.5 py-1.5 text-xs font-semibold border border-teal-300 rounded-lg bg-white"
+              >
+                {YDU_UNIT_DATA_BLUEPRINTS.map((bp) => (
+                  <option key={bp.id} value={bp.unitName}>
+                    {bp.unitName}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-extrabold text-teal-950 mb-1">4. 資料基準日</label>
+              <input
+                type="date"
+                value={snapshotDate}
+                onChange={(e) => setSnapshotDate(e.target.value)}
+                className="w-full px-2 py-1.5 text-xs font-semibold border border-teal-300 rounded-lg bg-white"
+              />
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">資料集類別</label>
@@ -329,38 +605,88 @@ export const DataIngestModule: React.FC<DataIngestModuleProps> = ({
           </div>
         </div>
 
-        {/* Ingested Datasets Registry */}
+        {/* Ingested Datasets Registry (Partitioned by Academic Year & Semester) */}
         <div className="lg:col-span-5 ir-card p-5 space-y-3">
-          <h3 className="text-[15px] font-bold text-slate-900 flex items-center gap-2">
-            <FileSpreadsheet className="w-4 h-4 text-[#1E3A8A]" />
-            已入庫去識別化資料集清單（共 {datasets.length} 份）
-          </h3>
-          <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
-            {datasets.map((ds) => (
-              <button
-                key={ds.id}
-                type="button"
-                onClick={() => setLatestDataset(ds)}
-                className={`w-full text-left p-3 rounded-lg border transition-all cursor-pointer ${
-                  latestDataset?.id === ds.id
-                    ? 'border-[#0F766E] bg-teal-50/60'
-                    : 'border-slate-200 bg-slate-50 hover:bg-slate-100'
-                }`}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-[15px] font-bold text-slate-900 flex items-center gap-2">
+              <FileSpreadsheet className="w-4 h-4 text-[#1E3A8A]" />
+              已入庫資料集分區清冊（{filteredDatasets.length} / {datasets.length} 份）
+            </h3>
+            <div className="flex items-center gap-1.5">
+              <select
+                aria-label="清冊學年度篩選"
+                value={regYearFilter}
+                onChange={(e) => setRegYearFilter(e.target.value)}
+                className="text-[11px] font-bold border border-slate-300 rounded px-2 py-1 bg-white"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-slate-900 truncate">{ds.name}</span>
-                  <span className="text-[10.5px] px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 shrink-0">
-                    {ds.category}
-                  </span>
-                </div>
-                <div className="text-[11px] text-slate-500 mt-1 flex flex-wrap gap-x-3">
-                  <span>筆數：<b>{ds.rowCount}</b></span>
-                  <span>攔截個資：<b className="text-rose-700">{ds.piiValuesMasked}</b></span>
-                  <span>k-匿名遮蔽：<b className="text-amber-700">{ds.kSuppressedCells}</b></span>
-                  <span>上傳者：{ds.uploadedBy}</span>
-                </div>
-              </button>
-            ))}
+                <option value="ALL">全部學年</option>
+                {registryYears.map((y) => (
+                  <option key={y} value={String(y)}>
+                    {y} 學年
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="清冊學期篩選"
+                value={regSemFilter}
+                onChange={(e) => setRegSemFilter(e.target.value)}
+                className="text-[11px] font-bold border border-slate-300 rounded px-2 py-1 bg-white"
+              >
+                <option value="ALL">全部學期</option>
+                <option value="1">第1學期</option>
+                <option value="2">第2學期</option>
+                <option value="YEAR">全學年彙總</option>
+              </select>
+            </div>
+          </div>
+          <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
+            {filteredDatasets.map((ds) => {
+              const periodTag =
+                ds.semester === 'ALL'
+                  ? `${ds.academicYear} 全學年`
+                  : `${ds.academicYear}-${ds.semester} 學期`;
+              return (
+                <button
+                  key={ds.id}
+                  type="button"
+                  onClick={() => setLatestDataset(ds)}
+                  className={`w-full text-left p-3 rounded-lg border transition-all cursor-pointer ${
+                    latestDataset?.id === ds.id
+                      ? 'border-[#0F766E] bg-teal-50/60'
+                      : 'border-slate-200 bg-slate-50 hover:bg-slate-100'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-900 truncate">{ds.name}</span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-[#0B1F3A] text-amber-300">
+                        {periodTag}
+                      </span>
+                      <span className="text-[10.5px] px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600">
+                        {ds.category}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
+                    {ds.unitName && <span>單位：<b>{ds.unitName}</b></span>}
+                    {ds.snapshotDate && <span>基準日：{ds.snapshotDate}</span>}
+                    <span>筆數：<b>{ds.rowCount}</b></span>
+                    <span>攔截個資：<b className="text-rose-700">{ds.piiValuesMasked}</b></span>
+                    <span>k-匿名：<b className="text-amber-700">{ds.kSuppressedCells}</b></span>
+                  </div>
+                  {ds.blobPartitionPath && (
+                    <div className="text-[10px] font-mono text-slate-400 mt-1 truncate">
+                      分區路徑：{ds.blobPartitionPath}
+                    </div>
+                  )}
+                </button>
+              );
+            })}
+            {filteredDatasets.length === 0 && (
+              <div className="text-xs text-slate-500 text-center py-6 border border-dashed border-slate-200 rounded-lg">
+                目前篩選之學年度／學期尚無已匯入資料集
+              </div>
+            )}
           </div>
         </div>
       </div>

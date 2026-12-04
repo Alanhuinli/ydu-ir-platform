@@ -10,6 +10,7 @@ interface OverviewModuleProps {
   annualTrends: AcademicYearTrend[];
   rlsScope: string;
   selectedYear: number;
+  periodTag?: string;
   onSelectYear: (y: number) => void;
   selectedCollege: string;
   onSelectCollege: (c: string) => void;
@@ -36,12 +37,14 @@ export const OverviewModule: React.FC<OverviewModuleProps> = ({
   annualTrends,
   rlsScope,
   selectedYear,
+  periodTag,
   onSelectYear,
   selectedCollege,
   onSelectCollege,
   selectedDepartment,
   onSelectDepartment,
 }) => {
+  const activePeriodBadge = periodTag || `${selectedYear}學年`;
   const collegeScopedDepts = useMemo(() => {
     if (selectedCollege === '全部學院') return departments;
     return departments.filter((d) => d.college === selectedCollege);
@@ -355,7 +358,7 @@ export const OverviewModule: React.FC<OverviewModuleProps> = ({
         <div className="ir-card border-t-4 border-t-[#1E3A8A] p-4">
           <div className="flex items-center justify-between text-xs font-medium text-slate-500">
             <span>在學學生總數</span>
-            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{selectedYear}學年</span>
+            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{activePeriodBadge}</span>
           </div>
           <div className="text-2xl font-extrabold text-slate-900 mt-1">
             {kpi.enrolled.toLocaleString()} <span className="text-sm font-semibold">人</span>

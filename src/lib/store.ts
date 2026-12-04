@@ -1,6 +1,15 @@
 import { get, put } from '@vercel/blob';
 import { hashPassword, ROLE_PERMISSIONS } from './security';
-import { AuditLogEntry, IngestedDataset, PdpaPolicy, SafeUser, UserAccount, UserPermissions } from './types';
+import {
+  AcademicYearTrend,
+  AuditLogEntry,
+  IngestedDataset,
+  PdpaPolicy,
+  SafeUser,
+  UserAccount,
+  UserPermissions,
+} from './types';
+import { YDU_ANNUAL_TRENDS } from './yduData';
 
 const STORE_BLOB_PATH = 'state/ydu-ir-store.json';
 const ROOT_ADMIN_ID = 'usr-admin-01';
@@ -30,7 +39,19 @@ export interface GlobalIrStore {
   pdpaPolicy: PdpaPolicy;
   auditLogs: AuditLogEntry[];
   ingestedDatasets: IngestedDataset[];
+  customAnnualTrends: AcademicYearTrend[];
   loginAttempts: Record<string, { count: number; lockedUntil: number }>;
+}
+
+export function getMergedAnnualTrends(store: GlobalIrStore): AcademicYearTrend[] {
+  const byYear = new Map<number, AcademicYearTrend>();
+  for (const t of YDU_ANNUAL_TRENDS) {
+    byYear.set(t.rocYear, t);
+  }
+  for (const t of store.customAnnualTrends || []) {
+    byYear.set(t.rocYear, t);
+  }
+  return Array.from(byYear.values()).sort((a, b) => a.rocYear - b.rocYear);
 }
 
 const globalForStore = globalThis as unknown as { __yduIrStore?: GlobalIrStore };
@@ -149,8 +170,13 @@ function createInitialStore(): GlobalIrStore {
     ingestedDatasets: [
       {
         id: 'ds-init-01',
-        name: '114學年度_各系註冊率與休退學官方彙總.csv',
+        name: '114-1_各系註冊率與休退學官方彙總.csv',
         category: '休退學異動',
+        academicYear: 114,
+        semester: '1',
+        unitName: '教務處',
+        snapshotDate: '2025-10-15',
+        blobPartitionPath: 'datasets/114/1/ds-init-01.json',
         uploadedBy: 'analyst',
         uploadedAt: '2026-12-04 10:05:49',
         rowCount: 10,
@@ -158,11 +184,12 @@ function createInitialStore(): GlobalIrStore {
         piiValuesMasked: 30,
         kSuppressedCells: 2,
         previewRows: [
-          { 學年度: 114, 學院: '休閒創意學院', 系所: '餐旅經營系', 匿名代碼: 'YDU-ANON-2E5B78', 姓名: '阮○安', 狀態: '期中預警', 休退人數: 26 },
-          { 學年度: 114, 學院: '科技創新學院', 系所: '資訊管理系(所)', 匿名代碼: 'YDU-ANON-3A9D88', 姓名: '謝○豪', 狀態: '追蹤觀察', 休退人數: 18 },
+          { 學年度: 114, 學期: '第1學期', 學院: '休閒創意學院', 系所: '餐旅經營系', 匿名代碼: 'YDU-ANON-2E5B78', 姓名: '阮○安', 狀態: '期中預警', 休退人數: 26 },
+          { 學年度: 114, 學期: '第1學期', 學院: '科技創新學院', 系所: '資訊管理系(所)', 匿名代碼: 'YDU-ANON-3A9D88', 姓名: '謝○豪', 狀態: '追蹤觀察', 休退人數: 18 },
         ],
       },
     ],
+    customAnnualTrends: [],
     loginAttempts: {},
   };
 }
@@ -202,7 +229,14 @@ export async function loadStore(): Promise<GlobalIrStore> {
         users: Array.isArray(parsed.users) && parsed.users.length > 0 ? parsed.users : fallback.users,
         pdpaPolicy: parsed.pdpaPolicy ? { ...fallback.pdpaPolicy, ...parsed.pdpaPolicy } : fallback.pdpaPolicy,
         auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : fallback.auditLogs,
-        ingestedDatasets: Array.isArray(parsed.ingestedDatasets) ? parsed.ingestedDatasets : fallback.ingestedDatasets,
+        ingestedDatasets: Array.isArray(parsed.ingestedDatasets)
+          ? parsed.ingestedDatasets.map((d) => ({
+              ...d,
+              academicYear: typeof d.academicYear === 'number' ? d.academicYear : 114,
+              semester: d.semester === '1' || d.semester === '2' || d.semester === 'ALL' ? d.semester : '1',
+            }))
+          : fallback.ingestedDatasets,
+        customAnnualTrends: Array.isArray(parsed.customAnnualTrends) ? parsed.customAnnualTrends : [],
         loginAttempts: parsed.loginAttempts && typeof parsed.loginAttempts === 'object' ? parsed.loginAttempts : {},
       };
       // Safety invariant & automatic root credential migration (replaces legacy 'admin' with configured root account)

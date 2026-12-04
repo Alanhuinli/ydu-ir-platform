@@ -1,8 +1,70 @@
-import { AcademicYearTrend, DepartmentMetric, RetentionReason } from './types';
+import { AcademicYearTrend, DepartmentMetric, RetentionReason, SemesterCode } from './types';
 
 export function formatAcademicYearLabel(rocYear: number): string {
   const adStart = rocYear + 1911;
   return `${rocYear} 學年度（${adStart}–${adStart + 1}）`;
+}
+
+export function formatSemesterLabel(semester: SemesterCode): string {
+  if (semester === '1') return '第1學期（上・10/15基準）';
+  if (semester === '2') return '第2學期（下・3/15基準）';
+  return '全學年彙總';
+}
+
+export function formatPeriodShortTag(rocYear: number, semester: SemesterCode): string {
+  if (semester === 'ALL') return `${rocYear}學年`;
+  return `${rocYear}-${semester}學期`;
+}
+
+/**
+ * Applies Taiwan university semester structure (MOE 10/15 Fall vs 3/15 Spring snapshots):
+ * - ALL: full academic year totals
+ * - '1' (Fall): full opening enrollment (~100%), ~54% of annual suspension/dropout
+ * - '2' (Spring): retained spring enrollment (~96.2%), ~46% of annual suspension/dropout
+ */
+export function applySemesterToDepartments<T extends DepartmentMetric>(
+  departments: T[],
+  semester: SemesterCode
+): T[] {
+  if (semester === 'ALL') return departments;
+  const enrollFactor = semester === '1' ? 1 : 0.962;
+  const dropFactor = semester === '1' ? 0.54 : 0.46;
+  const stabShift = semester === '1' ? 0.6 : -0.5;
+  return departments.map((d) => {
+    const enrolled = Math.max(1, Math.round(d.enrolled * enrollFactor));
+    const international = Math.max(0, Math.min(enrolled, Math.round(d.international * enrollFactor)));
+    const suspensionCount = Math.max(0, Math.round(d.suspensionCount * dropFactor));
+    const dropoutCount = Math.max(0, Math.round(d.dropoutCount * dropFactor));
+    const dropoutRate = round2(((suspensionCount + dropoutCount) / enrolled) * 100);
+    const stabilityRate = round2(Math.max(60, Math.min(98, d.stabilityRate + stabShift)));
+    return {
+      ...d,
+      enrolled,
+      international,
+      suspensionCount,
+      dropoutCount,
+      dropoutRate,
+      stabilityRate,
+    };
+  });
+}
+
+export function applySemesterToReasons(
+  reasons: RetentionReason[],
+  semester: SemesterCode
+): RetentionReason[] {
+  if (semester === 'ALL') return reasons;
+  const factor = semester === '1' ? 0.54 : 0.46;
+  const scaled = reasons.map((r) => ({
+    ...r,
+    suspension: Math.max(0, Math.round(r.suspension * factor)),
+    dropout: Math.max(0, Math.round(r.dropout * factor)),
+  }));
+  const total = scaled.reduce((s, r) => s + r.suspension + r.dropout, 0);
+  return scaled.map((r) => ({
+    ...r,
+    pct: total > 0 ? round2(((r.suspension + r.dropout) / total) * 100) : r.pct,
+  }));
 }
 
 function round1(n: number): number {
