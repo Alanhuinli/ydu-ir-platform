@@ -184,7 +184,7 @@ export const OverviewModule: React.FC<OverviewModuleProps> = ({
             annualTrends[params.dataIndex]?.rocYear === selectedYear ? 11 : 6,
           lineStyle: { width: 2.5, color: '#D97706' },
           itemStyle: { color: '#D97706' },
-          data: annualTrends.map((t) => t.registrationRate),
+          data: annualTrends.map((t) => (t.registrationRate > 0 ? t.registrationRate : null)),
           markLine: currentYearTrend
             ? {
                 silent: true,
@@ -209,7 +209,7 @@ export const OverviewModule: React.FC<OverviewModuleProps> = ({
             annualTrends[params.dataIndex]?.rocYear === selectedYear ? 11 : 6,
           lineStyle: { width: 2.5, color: '#E11D48' },
           itemStyle: { color: '#E11D48' },
-          data: annualTrends.map((t) => t.dayStabilityRate),
+          data: annualTrends.map((t) => (t.dayStabilityRate > 0 ? t.dayStabilityRate : null)),
         },
       ],
     };

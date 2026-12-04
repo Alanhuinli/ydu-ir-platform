@@ -165,25 +165,31 @@ export function applyQlikOfficialSeedIdempotent(
     return false;
   }
 
-  // 1. Deduplicated QlikView IngestedDatasets by canonical dataset.id ('ds-qv-ydu-*')
+  // 1. Cleanly replace any prior QlikView / Campus PDF seeded datasets ('ds-qv-ydu-*' / 'ds-ydu-pdf-*')
   const qvDsIds = new Set(QLIK_OFFICIAL_DATASETS.map((d) => d.id));
-  const preservedDatasets = (store.ingestedDatasets || []).filter((d) => !qvDsIds.has(d.id));
+  const preservedDatasets = (store.ingestedDatasets || []).filter(
+    (d) => !qvDsIds.has(d.id) && !d.id.startsWith('ds-qv-ydu-') && !d.id.startsWith('ds-ydu-pdf-')
+  );
   store.ingestedDatasets = [...preservedDatasets, ...QLIK_OFFICIAL_DATASETS];
 
-  // 2. Non-overlapping historical AnnualTrends (104, 109) — only insert if rocYear not already present
+  // 2. Non-overlapping historical AnnualTrends (100–109) — never overwrites MOE 110–114
   const trendMap = new Map<number, AcademicYearTrend>();
-  for (const qt of QLIK_HISTORICAL_TRENDS) {
-    trendMap.set(qt.rocYear, { ...qt });
-  }
   for (const existing of store.customAnnualTrends || []) {
     trendMap.set(existing.rocYear, existing);
   }
+  for (const qt of QLIK_HISTORICAL_TRENDS) {
+    if (qt.rocYear < 110) {
+      trendMap.set(qt.rocYear, { ...qt });
+    }
+  }
   store.customAnnualTrends = Array.from(trendMap.values()).sort((a, b) => a.rocYear - b.rocYear);
 
-  // 3. Deduplicated 109 OriginSnapshots by (academicYear, semester, type, region)
+  // 3. Deduplicated County OriginSnapshots across 100–115:
+  // Replace generic '本國籍－*' buckets from MOE with genuine County distribution from QlikView while preserving MOE international countries!
   const existingOriginKeys = new Set<string>();
   const preservedOrigins = (store.originSnapshots || []).filter((o) => {
     if (o.sourceDatasetId.startsWith('ds-qv-ydu-')) return false;
+    if (o.type === '本國生' && o.region.startsWith('本國籍－')) return false;
     existingOriginKeys.add(`${o.academicYear}|${o.semester}|${o.type}|${o.region}`);
     return true;
   });
@@ -192,9 +198,11 @@ export function applyQlikOfficialSeedIdempotent(
   );
   store.originSnapshots = [...preservedOrigins, ...qvOriginsFiltered];
 
-  // 4. Deduplicated QlikView KnowledgeDocs by doc.id ('kb-qv-ydu-*')
+  // 4. Deduplicated QlikView & Campus PDF KnowledgeDocs by doc.id
   const qvDocIds = new Set(QLIK_OFFICIAL_KNOWLEDGE_DOCS.map((doc) => doc.id));
-  const preservedDocs = (store.knowledgeDocs || []).filter((doc) => !qvDocIds.has(doc.id));
+  const preservedDocs = (store.knowledgeDocs || []).filter(
+    (doc) => !qvDocIds.has(doc.id) && !doc.id.startsWith('kb-qv-ydu-') && !doc.id.startsWith('kb-ydu-pdf-')
+  );
   store.knowledgeDocs = [...QLIK_OFFICIAL_KNOWLEDGE_DOCS, ...preservedDocs];
 
   if (!store.appliedSeedVersions.includes(QLIK_YDU_SEED_VERSION)) {
